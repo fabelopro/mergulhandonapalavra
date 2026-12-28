@@ -775,6 +775,51 @@ CREATE TABLE IF NOT EXISTS user_plan_checks (
   CONSTRAINT fk_user_plan_checks_day FOREIGN KEY (day_number) REFERENCES reading_plan_days (day_number) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Missão "Espalhe a Palavra": versículos compartilhados. O ponto é um por dia.
+CREATE TABLE IF NOT EXISTS verse_shares (
+  id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id       BIGINT UNSIGNED NOT NULL,
+  user_id         BIGINT UNSIGNED NOT NULL,
+  shared_on       DATE            NOT NULL COMMENT 'Dia local (America/Sao_Paulo)',
+  book_code       VARCHAR(10)     NOT NULL,
+  chapter         INT UNSIGNED    NOT NULL,
+  verse           INT UNSIGNED    NOT NULL,
+  created_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_verse_shares (user_id, shared_on, book_code, chapter, verse),
+  CONSTRAINT fk_verse_shares_user FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------------------------
+-- Lembrete diário (notificação no aparelho)
+-- ----------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS app_secrets (
+  secret_key      VARCHAR(60)     NOT NULL COMMENT 'Ex.: vapid. Gerado pelo próprio app',
+  secret_value    TEXT            NOT NULL,
+  PRIMARY KEY (secret_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id       BIGINT UNSIGNED NOT NULL,
+  user_id         BIGINT UNSIGNED NOT NULL,
+  endpoint_hash   CHAR(64)        NOT NULL,
+  subscription    TEXT            NOT NULL,
+  created_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_push_subscriptions_endpoint (endpoint_hash),
+  KEY idx_push_subscriptions_user (user_id),
+  CONSTRAINT fk_push_subscriptions_user FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS reminders_sent (
+  user_id         BIGINT UNSIGNED NOT NULL,
+  sent_on         DATE            NOT NULL,
+  PRIMARY KEY (user_id, sent_on),
+  CONSTRAINT fk_reminders_sent_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- ----------------------------------------------------------------------------
 -- Seed seguro de catálogos (sem texto de tradução em licenciamento)
 -- ----------------------------------------------------------------------------
@@ -817,6 +862,7 @@ INSERT INTO achievements (code, name, description, icon, target, points, is_repe
   ('sequencia-7',     '7 dias',            'Sequência de 7 dias.',                'flame',          7,   NULL, 0, 160),
   ('sequencia-30',    '30 dias',           'Sequência de 30 dias.',               'flame',          30,  NULL, 0, 170),
   ('plano-metade',    'Metade do plano',   'Metade do plano anual de leitura.',   'route',          183, NULL, 0, 180),
+  ('espalhe',         'Espalhe a Palavra', 'Versículos compartilhados em 7 dias.', 'send',         7,   NULL, 0, 185),
   ('plano-concluido', 'Plano concluído',   'Plano anual de leitura concluído.',   'flag',           365, NULL, 1, 190)
 ON DUPLICATE KEY UPDATE
   name = VALUES(name), description = VALUES(description), icon = VALUES(icon),

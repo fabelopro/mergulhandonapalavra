@@ -1,16 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import '../styles/app.css';
-import { BookCover, Helmet, Icone, MESTRE, Mestre } from './brand';
+import { BookCover, Helmet, MESTRE } from './brand';
 import { BoasVindas } from './BoasVindas';
-import { BookDetail, BookForm, Library, metaDeHoje, Sessions, type Agir } from './Livros';
+import { Biblia, type Destino } from './Biblia';
+import { Celebracao, montarFesta, type Festa } from './Celebracao';
+import { ClubesAbertos, ClubesSugeridos, ClubTab, MeusClubes, SalaDoClube, vagas } from './Clube';
+import { BookDetail, BookForm, Library, Sessions, type Agir } from './Livros';
+import { MissaoDeHoje, Missions, PlanoAnual } from './Missoes';
 import { Profile } from './Perfil';
 import { aplicarLocal, loadState, saveState, levelOf, SESSION_KEY } from '../lib/store';
-import type { AppState, Course, OpenClub } from '../lib/tipos';
+import type { AppState, Course } from '../lib/tipos';
 import { api, aplicarTema, temaSalvo } from '../lib/api';
-import { formatarDia, hojeIso, inicioDaSemana, somarDias } from '../lib/datas';
-import { versoDoDia } from '../lib/versiculos';
-import { SUGESTOES_DE_CLUBE } from '../lib/sugestoes';
-import { BOOKS } from '../lib/bible-books';
+import { formatarDia, hojeIso } from '../lib/datas';
 import { AcharLivro, type Escolhido } from './AcharLivro';
 import { Conta } from './Conta';
 
@@ -21,13 +22,15 @@ import { Conta } from './Conta';
 
 type Tab = 'inicio' | 'biblia' | 'biblioteca' | 'clube' | 'missoes';
 type View =
-  | { kind: 'tab'; tab: Tab }
+  | { kind: 'tab'; tab: Tab; destino?: Destino }
   | { kind: 'book'; id: string }
   | { kind: 'profile' }
   | { kind: 'find-book'; camera?: boolean }
   | { kind: 'add-book'; inicial: Escolhido | null }
   | { kind: 'edit-book'; id: string }
   | { kind: 'sessions' }
+  | { kind: 'plano' }
+  | { kind: 'club'; id: string }
   | { kind: 'course'; id: string }
   | { kind: 'messages' };
 
@@ -39,12 +42,13 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'missoes', label: 'Missões', icon: 'M12 3l2.5 5.3 5.5.7-4 4 1 5.7-5-2.8-5 2.8 1-5.7-4-4 5.5-.7z' },
 ];
 
-export default function AppShell({ modo, convite }: { modo: 'demo' | 'servidor'; convite?: string }) {
+export default function AppShell({ modo, convite, correio = false }: { modo: 'demo' | 'servidor'; convite?: string; correio?: boolean }) {
   const [state, setState] = useState<AppState | null>(null);
   const [fase, setFase] = useState<'abrindo' | 'fora' | 'dentro' | 'falha'>('abrindo');
   const [view, setView] = useState<View>({ kind: 'tab', tab: 'inicio' });
-  const [celebrating, setCelebrating] = useState(false);
+  const [festa, setFesta] = useState<Festa | null>(null);
   const [aviso, setAviso] = useState('');
+  const missaoFeita = useRef(false);
   const demo = modo === 'demo';
 
   const abrir = async () => {
@@ -91,6 +95,15 @@ export default function AppShell({ modo, convite }: { modo: 'demo' | 'servidor';
     return () => clearTimeout(relogio);
   }, [aviso]);
 
+  // Conquistas novas viram uma festa só, junto com a missão recém-feita.
+  useEffect(() => {
+    if (!state?.welcomed || festa) return;
+    const nova = montarFesta(state.celebrate, missaoFeita.current && state.missions.some((m) => m.date === hojeIso()));
+    if (!nova) return;
+    missaoFeita.current = false;
+    setFesta(nova);
+  }, [state, festa]);
+
   const agir: Agir = async (acao, dados = {}) => {
     try {
       const { estado, resultado } = demo ? aplicarLocal(state!, acao, dados) : await api('app', acao, dados);
@@ -119,6 +132,7 @@ export default function AppShell({ modo, convite }: { modo: 'demo' | 'servidor';
       <Conta
         demo={demo}
         convite={convite}
+        correio={correio}
         onEnter={(papel) => {
           if (demo) localStorage.setItem(SESSION_KEY, '1');
           if (papel === 'master' || papel === 'moderador') location.href = '/painel';
@@ -130,36 +144,41 @@ export default function AppShell({ modo, convite }: { modo: 'demo' | 'servidor';
 
   if (!state.welcomed) return <><BoasVindas state={state} agir={agir} onFim={(livro) => setView(livro ? { kind: 'find-book' } : { kind: 'tab', tab: 'inicio' })} />{aviso && <p className="toast" role="alert">{aviso}</p>}</>;
 
-  const tab: Tab = view.kind === 'tab' ? view.tab : ['book', 'find-book', 'add-book', 'edit-book', 'sessions'].includes(view.kind) ? 'biblioteca' : view.kind === 'course' ? 'clube' : 'inicio';
+  const tab: Tab = view.kind === 'tab' ? view.tab : ['book', 'find-book', 'add-book', 'edit-book', 'sessions'].includes(view.kind) ? 'biblioteca' : ['course', 'club'].includes(view.kind) ? 'clube' : view.kind === 'plano' ? 'missoes' : 'inicio';
   const go = (t: Tab) => { setView({ kind: 'tab', tab: t }); window.scrollTo(0, 0); };
+
+  const ler = (destino: Destino) => { setView({ kind: 'tab', tab: 'biblia', destino }); window.scrollTo(0, 0); };
 
   const completeMission = async () => {
     if (state.missions.some((m) => m.date === hojeIso())) return;
-    if (await agir('missaoConcluir')) setCelebrating(true);
+    missaoFeita.current = true;
+    if (!(await agir('missaoConcluir'))) missaoFeita.current = false;
   };
 
   return (
-    <div className={`app-wrap${view.kind === 'tab' && tab === 'inicio' ? ' amplo' : ''}`}>
+    <div className={`app-wrap${view.kind === 'tab' && ['inicio', 'biblioteca', 'clube'].includes(tab) ? ' amplo' : ''}`}>
       {demo && <p className="demo-tag">Demonstração: os dados ficam só neste aparelho.</p>}
       {view.kind === 'tab' && view.tab === 'inicio' && (
         <Home
           state={state}
+          agir={agir}
           onProfile={() => setView({ kind: 'profile' })}
           onMessages={() => setView({ kind: 'messages' })}
           onBook={(id) => setView({ kind: 'book', id })}
           onAdd={() => setView({ kind: 'find-book' })}
-          onClub={() => go('clube')}
+          onClub={(id) => setView({ kind: 'club', id })}
           onEnterClub={(id) => agir('clubeParticipar', { clube: id })}
           onLibrary={() => go('biblioteca')}
           onMission={completeMission}
         />
       )}
-      {view.kind === 'tab' && view.tab === 'biblia' && <Bible state={state} agir={agir} />}
+      {view.kind === 'tab' && view.tab === 'biblia' && <Biblia state={state} agir={agir} destino={view.destino} />}
       {view.kind === 'tab' && view.tab === 'biblioteca' && (
         <Library state={state} onBook={(id) => setView({ kind: 'book', id })} onAdd={() => setView({ kind: 'find-book' })} onScan={() => setView({ kind: 'find-book', camera: true })} onSessions={() => setView({ kind: 'sessions' })} />
       )}
-      {view.kind === 'tab' && view.tab === 'clube' && <Club state={state} agir={agir} onCourse={(id) => setView({ kind: 'course', id })} />}
-      {view.kind === 'tab' && view.tab === 'missoes' && <Missions state={state} onMission={completeMission} />}
+      {view.kind === 'tab' && view.tab === 'clube' && <ClubTab state={state} agir={agir} onClub={(id) => setView({ kind: 'club', id })} onCourse={(id) => setView({ kind: 'course', id })} />}
+      {view.kind === 'tab' && view.tab === 'missoes' && <Missions state={state} agir={agir} onMission={completeMission} onLer={ler} onPlano={() => setView({ kind: 'plano' })} />}
+      {view.kind === 'plano' && <PlanoAnual state={state} agir={agir} onLer={ler} onBack={() => go('missoes')} />}
       {view.kind === 'book' && <BookDetail key={view.id} state={state} bookId={view.id} agir={agir} onBack={() => go('biblioteca')} onEdit={() => setView({ kind: 'edit-book', id: view.id })} />}
       {view.kind === 'find-book' && <AcharLivro state={state} camera={view.camera} onEscolher={(inicial) => setView({ kind: 'add-book', inicial })} onBook={(id) => setView({ kind: 'book', id })} onBack={() => go('biblioteca')} />}
       {(view.kind === 'add-book' || view.kind === 'edit-book') && (
@@ -172,6 +191,7 @@ export default function AppShell({ modo, convite }: { modo: 'demo' | 'servidor';
           onDeleted={() => go('biblioteca')}
         />
       )}
+      {view.kind === 'club' && <SalaDoClube key={view.id} id={view.id} state={state} agir={agir} onBack={() => go('clube')} />}
       {view.kind === 'sessions' && <Sessions state={state} onBack={() => go('biblioteca')} />}
       {view.kind === 'course' && <CourseDetail course={state.courses.find((c) => c.id === view.id)} agir={agir} onBack={() => go('clube')} />}
       {view.kind === 'messages' && <Messages state={state} agir={agir} onBack={() => go('inicio')} />}
@@ -210,40 +230,27 @@ export default function AppShell({ modo, convite }: { modo: 'demo' | 'servidor';
         </div>
       </nav>
 
-      {celebrating && (
-        <div className="celebrate" role="dialog" aria-label="Missão concluída">
-          <div className="card">
-            <Mestre altura={220} />
-            <h2>Missão de hoje feita</h2>
-            <p>
-              <span className="mark mark-gold">+1</span>
-            </p>
-            <button className="btn" onClick={() => setCelebrating(false)}>
-              Continuar
-            </button>
-          </div>
-        </div>
+      {festa && (
+        <Celebracao
+          festa={festa}
+          nome={state.user.name.split(' ')[0]}
+          aoFechar={() => {
+            const ids = festa.itens.map((i) => i.id);
+            if (ids.length) {
+              setState((x) => (x ? { ...x, celebrate: x.celebrate.filter((c) => !ids.includes(c.id)) } : x));
+              void agir('celebrado', { ids });
+            }
+            setFesta(null);
+          }}
+        />
       )}
     </div>
   );
 }
 
-function MissaoDeHoje({ state, onMission }: { state: AppState; onMission: () => void }) {
-  const verso = versoDoDia(hojeIso());
-  const done = state.missions.some((m) => m.date === hojeIso() && m.done);
-  return (
-    <section className={`palavra${done ? ' feita' : ''}`} aria-label="Missão de hoje">
-      <blockquote>{verso.text}</blockquote>
-      <div className="linha">
-        <cite>{verso.reference}</cite>
-        {done ? <span className="done-tag"><Icone nome="certo" tamanho={18} /> Missão feita</span> : <button className="btn-ouro" onClick={onMission}>Li hoje <b>+1</b></button>}
-      </div>
-    </section>
-  );
-}
-
 function Home({
   state,
+  agir,
   onProfile,
   onMessages,
   onBook,
@@ -254,11 +261,12 @@ function Home({
   onMission,
 }: {
   state: AppState;
+  agir: Agir;
   onProfile: () => void;
   onMessages: () => void;
   onBook: (id: string) => void;
   onAdd: () => void;
-  onClub: () => void;
+  onClub: (id: string) => void;
   onEnterClub: (id: string) => Promise<unknown>;
   onLibrary: () => void;
   onMission: () => void;
@@ -274,7 +282,7 @@ function Home({
         </button>
         <div className="who">
           <h1 className="hello">Olá, {state.user.name.split(' ')[0]}</h1>
-          <p className="date">{formatarDia(hojeIso()).replace('-feira', '')}{state.points > 0 && <> · <b>{state.points} {state.points === 1 ? 'pt' : 'pts'}</b></>}</p>
+          <p className="date">{formatarDia(hojeIso(), { weekday: 'long', day: 'numeric', month: 'short' }).replace('-feira', '').replace('.', '')}{state.points > 0 && <> · <b>{state.points} {state.points === 1 ? 'pt' : 'pts'}</b></>}</p>
         </div>
         {state.messages.length > 0 && (
           <button className="bell" onClick={onMessages} aria-label={novas ? `Mensagens, ${novas} novas` : 'Mensagens'}>
@@ -317,208 +325,21 @@ function Home({
         </section>
       )}
 
-      <MissaoDeHoje state={state} onMission={onMission} />
+      <MissaoDeHoje state={state} agir={agir} onMission={onMission} />
 
       {state.clubs.length > 0 ? (
         <section className="turmas">
           <h2>{state.clubs.length === 1 ? 'Seu clube' : 'Seus clubes'}</h2>
-          {state.clubs.map((club) => (
-            <button key={club.id} className="turma" onClick={onClub}>
-              <span><strong>{club.name}</strong><small>{[club.book, club.cadence].filter(Boolean).join(' · ')}</small></span>
-              <span className="fila">{club.members.slice(0, 4).map((m, i) => <Helmet key={i} {...m} size={44} />)}{club.occupied > 4 && <b>+{club.occupied - 4}</b>}</span>
-            </button>
-          ))}
+          <MeusClubes clubes={state.clubs} vista="grade" onAbrir={onClub} />
         </section>
-      ) : state.openClubs.length > 0 ? (
+      ) : null}
+      {state.openClubs.length > 0 ? (
         <section className="turmas">
-          <h2>Clubes abertos</h2>
+          <h2>{state.clubs.length ? 'Outros clubes de leitura' : 'Clubes de leitura'}</h2>
           <ClubesAbertos clubes={state.openClubs} onEntrar={onEnterClub} />
         </section>
-      ) : state.user.role !== 'aluno' && <ClubesSugeridos />}
+      ) : state.clubs.length === 0 && state.user.role !== 'aluno' && <ClubesSugeridos />}
     </div>
-  );
-}
-
-/** Só a liderança vê, enquanto não há clube: abre o painel com o clube já preenchido. */
-function ClubesSugeridos() {
-  return (
-    <section className="turmas">
-      <h2>Sugestões de clubes</h2>
-      <div className="abertos">
-        {SUGESTOES_DE_CLUBE.map((c) => (
-          <article key={c.id}>
-            <h3>{c.nome}</h3>
-            <p className="lendo-agora">{c.livro ? `Lendo ${c.livro}` : c.descricao}</p>
-            <footer><small>{c.resumo}</small><a className="btn-ghost" href={`/painel?clube=${c.id}`}>Criar clube</a></footer>
-          </article>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function ClubesAbertos({ clubes, onEntrar }: { clubes: OpenClub[]; onEntrar: (id: string) => Promise<unknown> }) {
-  const [indo, setIndo] = useState('');
-  return (
-    <div className="abertos">
-      {clubes.map((c) => (
-        <article key={c.id}>
-          <h3>{c.name}</h3>
-          {c.book && <p className="lendo-agora">Lendo {c.book}</p>}
-          {c.description && <p>{c.description}</p>}
-          <footer>
-            <small>{[c.cadence, c.capacity ? `${c.occupied}/${c.capacity}` : null].filter(Boolean).join(' · ')}</small>
-            <button className="btn-ghost" disabled={Boolean(indo)} onClick={async () => { setIndo(c.id); await onEntrar(c.id); setIndo(''); }}>Participar</button>
-          </footer>
-        </article>
-      ))}
-    </div>
-  );
-}
-
-const arquivosDaBiblia = new Map<string, Promise<string[][]>>();
-const abrirLivro = (id: string) => {
-  if (!arquivosDaBiblia.has(id)) {
-    const pedido = fetch(`/biblia/${id}.json`).then((r) => (r.ok ? r.json() : Promise.reject(new Error('falhou'))));
-    pedido.catch(() => arquivosDaBiblia.delete(id));
-    arquivosDaBiblia.set(id, pedido);
-  }
-  return arquivosDaBiblia.get(id)!;
-};
-
-function Bible({ state, agir }: { state: AppState; agir: Agir }) {
-  const [lugar, setLugar] = useState(() => (BOOKS.some((b) => b.id === state.bible.book) ? state.bible : { book: 'GEN', chapter: 1 }));
-  const [versos, setVersos] = useState<string[] | null>(null);
-  const [falhou, setFalhou] = useState(false);
-  const idx = BOOKS.findIndex((b) => b.id === lugar.book);
-  const livro = BOOKS[idx];
-
-  useEffect(() => {
-    let atual = true;
-    setVersos(null);
-    setFalhou(false);
-    abrirLivro(lugar.book).then((c) => atual && setVersos(c[lugar.chapter - 1]), () => atual && setFalhou(true));
-    return () => { atual = false; };
-  }, [lugar]);
-
-  const goTo = (book: string, chapter: number) => {
-    setLugar({ book, chapter });
-    window.scrollTo(0, 0);
-    void agir('bibliaPosicao', { livro: book, capitulo: chapter });
-  };
-  const anterior = lugar.chapter > 1 ? () => goTo(livro.id, lugar.chapter - 1) : idx > 0 ? () => goTo(BOOKS[idx - 1].id, BOOKS[idx - 1].chapters) : null;
-  const proximo = lugar.chapter < livro.chapters ? () => goTo(livro.id, lugar.chapter + 1) : idx < BOOKS.length - 1 ? () => goTo(BOOKS[idx + 1].id, 1) : null;
-
-  return (
-    <>
-      <h1 className="screen">
-        {livro.name} {lugar.chapter}
-      </h1>
-      <div className="bible-tools">
-        <select aria-label="Livro" value={livro.id} onChange={(e) => goTo(e.target.value, 1)}>
-          <optgroup label="Antigo Testamento">
-            {BOOKS.slice(0, 39).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </optgroup>
-          <optgroup label="Novo Testamento">
-            {BOOKS.slice(39).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </optgroup>
-        </select>
-        <select aria-label="Capítulo" value={lugar.chapter} onChange={(e) => goTo(livro.id, Number(e.target.value))}>
-          {Array.from({ length: livro.chapters }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
-        </select>
-        <select aria-label="Tradução" defaultValue="blivre">
-          <option value="blivre">Bíblia Livre</option>
-          {['ARA', 'NVI', 'ARC', 'NAA'].map((t) => <option key={t} disabled>{t} · em licenciamento</option>)}
-        </select>
-      </div>
-      <article className="verses" aria-busy={!versos && !falhou}>
-        {falhou && <p className="muted">Não deu certo abrir este capítulo. Confira sua internet.</p>}
-        {versos?.map((v, i) => (
-          <p key={i}>
-            <sup>{i + 1}</sup>
-            {v}
-          </p>
-        ))}
-      </article>
-      <div style={{ display: 'flex', gap: 10, marginTop: 20 }}>
-        <button className="btn-ghost" disabled={!anterior} onClick={() => anterior?.()}>← Anterior</button>
-        <button className="btn-ghost" disabled={!proximo} onClick={() => proximo?.()} style={{ marginLeft: 'auto' }}>Próximo →</button>
-      </div>
-      <p className="muted" style={{ fontSize: 12, marginTop: 24 }}>Bíblia Livre, © 2018 Diego Santos, Mario Sérgio e Marco Teles. CC BY 3.0 BR.</p>
-    </>
-  );
-}
-
-const vagas = (item: { occupied: number; capacity: number | null }) => (item.capacity ? `${item.occupied}/${item.capacity}` : item.occupied);
-
-function Club({ state, agir, onCourse }: { state: AppState; agir: Agir; onCourse: (id: string) => void }) {
-  const [codigo, setCodigo] = useState('');
-  const sozinho = state.clubs.length === 0;
-  const convite = (
-    <form
-      className="convite-form"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        if (codigo.trim() && (await agir('clubeEntrar', { codigo }))) setCodigo('');
-      }}
-    >
-      <label className="field">
-        <span>Código do convite</span>
-        <input value={codigo} onChange={(e) => setCodigo(e.target.value.toUpperCase())} autoCapitalize="characters" autoComplete="off" />
-      </label>
-      <button className="btn-ghost" type="submit">Entrar</button>
-    </form>
-  );
-  return (
-    <>
-      <h1 className="screen">Clube</h1>
-      {state.clubs.map((club) => (
-        <section className="formatura" key={club.id} aria-label={club.name}>
-          <h2>{club.name}</h2>
-          <p>{[club.book, club.cadence].filter(Boolean).join(' · ')}</p>
-          <div className="formacao">
-            {club.members.slice(0, 11).map((m, i) => <Helmet key={i} {...m} size={56} />)}
-            {club.members.length > 11 && <span className="num">+{club.members.length - 11}</span>}
-          </div>
-          {club.capacity && <small className="num">{vagas(club)}</small>}
-        </section>
-      ))}
-
-      {state.openClubs.length > 0 && (
-        <section className="turmas">
-          <h2>{sozinho ? 'Clubes abertos' : 'Outros clubes abertos'}</h2>
-          <ClubesAbertos clubes={state.openClubs} onEntrar={(id) => agir('clubeParticipar', { clube: id })} />
-        </section>
-      )}
-
-      {sozinho && state.openClubs.length === 0 && state.user.role !== 'aluno' && <ClubesSugeridos />}
-
-      {sozinho && state.openClubs.length === 0 && state.user.role === 'aluno' ? (
-        <section className="chegada"><Mestre altura={210} /><h2>Entre na sua turma</h2>{convite}</section>
-      ) : (
-        <details className="convite"><summary>Tenho um convite</summary>{convite}</details>
-      )}
-
-      {state.courses.length > 0 && (
-        <section className="turmas">
-          <h2>Aprender</h2>
-          {state.courses.map((c) => {
-            const feitas = c.lessons.filter((l) => l.done).length;
-            const comAulas = c.enrolled && c.lessons.length > 0;
-            return (
-              <button key={c.id} className="turma" onClick={() => onCourse(c.id)}>
-                <span>
-                  <strong>{c.title}</strong>
-                  <small>{[c.detail, comAulas ? null : c.enrolled ? 'Inscrito' : null].filter(Boolean).join(' · ')}</small>
-                  {comAulas && <span className="bar" aria-hidden="true"><i style={{ width: `${(feitas / c.lessons.length) * 100}%` }} /></span>}
-                </span>
-                <b className="num">{comAulas ? `${feitas}/${c.lessons.length}` : vagas(c)}</b>
-              </button>
-            );
-          })}
-        </section>
-      )}
-    </>
   );
 }
 
@@ -559,72 +380,6 @@ function Messages({ state, agir, onBack }: { state: AppState; agir: Agir; onBack
           <p className="texto">{m.body}</p>
         </details>
       ))}
-    </>
-  );
-}
-
-function Missions({ state, onMission }: { state: AppState; onMission: () => void }) {
-  const today = hojeIso();
-  const segunda = inicioDaSemana(today);
-  const diasFeitos = new Set(state.missions.map((m) => m.date));
-  const past = state.missions.filter((m) => m.date < today).sort((a, b) => b.date.localeCompare(a.date));
-  const ontem = somarDias(today, -1);
-  const last = past[0] && (diasFeitos.has(ontem) ? past[0] : { date: ontem, done: false });
-  const weekDone = Array.from({ length: 7 }, (_, i) => somarDias(segunda, i)).filter((d) => diasFeitos.has(d)).length;
-  let sequencia = 0;
-  for (let d = diasFeitos.has(today) ? today : ontem; diasFeitos.has(d); d = somarDias(d, -1)) sequencia += 1;
-  const paginas = state.books.reduce((a, b) => a + b.currentPage, 0);
-  const level = levelOf(state.points);
-  const goalMark = metaDeHoje(state);
-  const achievements = [
-    { name: 'Primeira leitura', unlocked: paginas > 0, progress: '0/1' },
-    { name: 'Três dias seguidos', unlocked: sequencia >= 3, progress: `${Math.min(sequencia, 3)}/3` },
-    { name: 'Cem páginas', unlocked: paginas >= 100, progress: `${Math.min(paginas, 100)}/100` },
-    { name: 'Livro concluído', unlocked: state.books.some((b) => b.status === 'Concluído'), progress: `${state.books.filter((b) => b.status === 'Concluído').length}/1` },
-    { name: 'No clube', unlocked: state.clubs.length > 0, progress: `${Math.min(state.clubs.length, 1)}/1` },
-  ];
-  const parte = Math.min(1, (state.goal.kind === 'pages' ? state.goal.todayPages : state.goal.todayMinutes) / Math.max(1, state.goal.value));
-  const [feito, total] = goalMark.split('/');
-  return (
-    <>
-      <h1 className="screen">Missões</h1>
-      <MissaoDeHoje state={state} onMission={onMission} />
-
-      {last && (
-        <p className="ultima">
-          <span className="capitular">{formatarDia(last.date)}</span>
-          {last.done ? <span className="done-tag"><Icone nome="certo" tamanho={18} /> +1</span> : <span className="muted">Não feita</span>}
-        </p>
-      )}
-
-      <section className="objetivos">
-        <h2>Objetivos</h2>
-        <div className="meta-dia">
-          <p><b>{feito}</b>{total && `/${total}`}<small>{state.goal.kind === 'pages' ? 'páginas hoje' : 'por dia'}</small></p>
-          <div className="bar" aria-hidden="true"><i style={{ width: `${parte * 100}%` }} /></div>
-        </div>
-        <div className="semana">
-          <p>Semana <span className="num">{weekDone}/7</span></p>
-          <ol aria-hidden="true">{Array.from({ length: 7 }, (_, i) => somarDias(segunda, i)).map((d, i) => <li key={d} className={diasFeitos.has(d) ? 'feito' : d === today ? 'hoje' : ''}>{'STQQSSD'[i]}</li>)}</ol>
-        </div>
-        <div className="semana">
-          <p>Nível {level} <span className="num">{state.points % 50}/50</span></p>
-          <div className="bar" aria-hidden="true"><i style={{ width: `${((state.points % 50) / 50) * 100}%` }} /></div>
-        </div>
-      </section>
-
-      <section className="medalhas">
-        <h2>Conquistas</h2>
-        <ul>
-          {achievements.map((a) => (
-            <li className={a.unlocked ? 'ganha' : ''} key={a.name}>
-              <span aria-hidden="true">{a.unlocked ? <Icone nome="certo" tamanho={26} /> : a.progress}</span>
-              {a.name}
-              <span className="sr">{a.unlocked ? 'Conquistada' : a.progress}</span>
-            </li>
-          ))}
-        </ul>
-      </section>
     </>
   );
 }

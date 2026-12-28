@@ -1,14 +1,29 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AppState, Book, BookStatus } from '../lib/tipos';
-import { formatarDia, hojeIso, somarDias } from '../lib/datas';
+import { formatarDia, hojeIso } from '../lib/datas';
 import type { Escolhido } from './AcharLivro';
 import { reduzirImagem } from '../lib/imagem';
 import { BookCover, Icone } from './brand';
+import { Calendario } from './Calendario';
+import { TrocarVista, useVista } from './Vista';
 
 export type Agir = (acao: string, dados?: Record<string, unknown>) => Promise<any>;
 
 export const STATUSES: BookStatus[] = ['Na fila', 'Em jornada', 'Concluído', 'Pausado'];
 const parte = (b: Book) => `${Math.min(100, (b.currentPage / b.totalPages) * 100)}%`;
+/** Busca do livro na Amazon, pelo ISBN quando há. */
+export const ondeComprar = ({ title, author = '', isbn = '' }: { title: string; author?: string; isbn?: string }) => `https://www.amazon.com.br/s?i=stripbooks&k=${encodeURIComponent(isbn || `${title} ${author}`.trim())}`;
+
+/** Páginas por dia de leitura neste livro, nos últimos 30 dias em que leu. */
+const ritmoDe = (state: AppState, livro: Book) => {
+  const dias = new Map<string, number>();
+  for (const s of state.sessions) if (s.book === livro.title && s.pages > 0) dias.set(s.date, (dias.get(s.date) ?? 0) + s.pages);
+  const ultimos = [...dias].sort(([a], [b]) => b.localeCompare(a)).slice(0, 30);
+  return ultimos.length ? ultimos.reduce((n, [, p]) => n + p, 0) / ultimos.length : 0;
+};
+const porcento = (b: Book) => Math.min(100, Math.floor((b.currentPage / b.totalPages) * 100));
+
+const curta = (d: string) => formatarDia(d.slice(0, 10), { day: 'numeric', month: 'short', year: 'numeric' });
 const semAcento = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 export const metaDeHoje = ({ goal }: AppState) =>
@@ -27,6 +42,7 @@ export function Library({ state, onBook, onAdd, onScan, onSessions }: { state: A
   const [filtro, setFiltro] = useState<BookStatus | 'Todos'>('Todos');
   const [busca, setBusca] = useState('');
   const [ordem, setOrdem] = useState<keyof typeof ORDENS>('recentes');
+  const [vista, setVista] = useVista('biblioteca');
   const termo = semAcento(busca.trim());
   const livros = state.books
     .filter((b) => (filtro === 'Todos' || b.status === filtro) && (!termo || semAcento(`${b.title} ${b.author}`).includes(termo)))
@@ -57,8 +73,11 @@ export function Library({ state, onBook, onAdd, onScan, onSessions }: { state: A
       ) : (
         <>
           <label className="busca"><Icone nome="busca" tamanho={18} /><input type="search" aria-label="Buscar livro ou autor" placeholder="Livro ou autor" value={busca} onChange={(e) => setBusca(e.target.value)} /></label>
-          <div className="seg rolavel" role="group" aria-label="Status">
-            {(['Todos', ...STATUSES] as const).map((s) => <button key={s} aria-pressed={filtro === s} onClick={() => setFiltro(s)}>{s}</button>)}
+          <div className="filtro-vista">
+            <div className="seg rolavel" role="group" aria-label="Status">
+              {(['Todos', ...STATUSES] as const).map((s) => <button key={s} aria-pressed={filtro === s} onClick={() => setFiltro(s)}>{s}</button>)}
+            </div>
+            <TrocarVista vista={vista} mudar={setVista} />
           </div>
           {livros.length === 0 ? (
             <section className="card empty">
@@ -66,6 +85,20 @@ export function Library({ state, onBook, onAdd, onScan, onSessions }: { state: A
               <p>{termo ? 'Confira a escrita ou busque pelo autor.' : `Você não tem livros com o status ${filtro}.`}</p>
               <button className="btn-ghost" onClick={() => { setBusca(''); setFiltro('Todos'); }}>Ver todos</button>
             </section>
+          ) : vista === 'grade' ? (
+            <ul className="estantes">
+              {livros.map((b) => (
+                <li key={b.id}>
+                  <button onClick={() => onBook(b.id)}>
+                    <BookCover {...b} large />
+                    <strong>{b.title.split(':')[0]}</strong>
+                    {b.status === 'Em jornada' ? (
+                      <><small className="num">{b.currentPage}/{b.totalPages}</small><span className="bar" aria-hidden="true"><i style={{ width: parte(b) }} /></span></>
+                    ) : b.status === 'Concluído' && b.rating ? <Estrelas nota={b.rating} /> : <small>{b.status}</small>}
+                  </button>
+                </li>
+              ))}
+            </ul>
           ) : (
             <ul className="grupo">
               {livros.map((b) => (
@@ -75,9 +108,10 @@ export function Library({ state, onBook, onAdd, onScan, onSessions }: { state: A
                     <span className="grow">
                       <strong>{b.title}</strong>
                       <small>{b.author}</small>
-                      <span className="linha"><span>{b.status}</span><span className="num">{b.currentPage}/{b.totalPages}</span></span>
+                      <span className="linha"><span>{b.status === 'Em jornada' || b.status === 'Pausado' ? `${b.status === 'Pausado' ? 'Pausado, faltam' : 'Faltam'} ${b.totalPages - b.currentPage} páginas` : b.status === 'Na fila' ? `Na fila, ${b.totalPages} páginas` : b.rating ? <Estrelas nota={b.rating} /> : 'Concluído'}</span><span className="num">{porcento(b)}%</span></span>
                       <span className="bar" aria-hidden="true"><i style={{ width: parte(b) }} /></span>
                     </span>
+                    <Icone nome="avanca" tamanho={18} />
                   </button>
                 </li>
               ))}
@@ -88,6 +122,9 @@ export function Library({ state, onBook, onAdd, onScan, onSessions }: { state: A
     </>
   );
 }
+
+const NOTAS = [1, 2, 3, 4, 5];
+const Estrelas = ({ nota }: { nota: number }) => <span className="estrelas" role="img" aria-label={`Nota ${nota} de 5`}>{NOTAS.map((n) => <span key={n} className={n <= nota ? 'cheia' : ''}><Icone nome="estrela" tamanho={14} /></span>)}</span>;
 
 // ---- Detalhe ----
 
@@ -102,6 +139,8 @@ export function BookDetail({ state, bookId, agir, onBack, onEdit }: { state: App
 
   const mudar = (n: number) => setPagina(Math.max(0, Math.min(livro.totalPages, Math.round(n) || 0)));
   const lidas = pagina - livro.currentPage;
+  const faltam = livro.totalPages - livro.currentPage;
+  const ritmo = ritmoDe(state, livro);
   const mudou = lidas !== 0 || Number(minutos) > 0;
   const registrar = async () => {
     setSalvando(true);
@@ -116,14 +155,30 @@ export function BookDetail({ state, bookId, agir, onBack, onEdit }: { state: App
         <button className="icone" onClick={onBack} aria-label="Voltar para a Biblioteca"><Icone nome="volta" /></button>
         <button className="btn-subtle" onClick={onEdit}>Editar</button>
       </header>
-      <div className={`palco${livro.cover ? ' com-capa' : ''}`}><BookCover {...livro} large /></div>
+      <div className={`palco${livro.cover ? ' com-capa' : ''}`} style={livro.cover ? ({ '--capa': `url("${livro.cover}")` } as React.CSSProperties) : undefined}><BookCover {...livro} large /></div>
       <div className="ficha">
         <h1>{livro.title}</h1>
         <p>{livro.author}</p>
-        <label className="pilula">
-          <span className="sr">Status</span>
-          <select value={livro.status} onChange={(e) => agir('livroStatus', { livro: livro.id, status: e.target.value })}>{STATUSES.map((s) => <option key={s}>{s}</option>)}</select>
-        </label>
+        <div className="ficha-acoes">
+          <label className="pilula">
+            <span className="sr">Status</span>
+            <select value={livro.status} onChange={(e) => agir('livroStatus', { livro: livro.id, status: e.target.value })}>{STATUSES.map((s) => <option key={s}>{s}</option>)}</select>
+          </label>
+          {livro.status !== 'Concluído' && <a className="btn-ghost" href={ondeComprar(livro)} target="_blank" rel="noopener noreferrer">Comprar</a>}
+        </div>
+        {livro.status === 'Concluído' && (
+          <div className="avaliar" role="group" aria-label="Sua nota">
+            {NOTAS.map((n) => <button key={n} type="button" className={n <= (livro.rating ?? 0) ? 'cheia' : ''} aria-label={`${n} de 5`} aria-pressed={livro.rating === n} onClick={() => agir('livroAvaliar', { livro: livro.id, nota: livro.rating === n ? null : n })}><Icone nome="estrela" tamanho={30} /></button>)}
+          </div>
+        )}
+        {livro.startedAt && <p className="datas">{livro.finishedAt ? `${curta(livro.startedAt)} a ${curta(livro.finishedAt)}` : `Desde ${curta(livro.startedAt)}`}</p>}
+        {livro.currentPage > 0 && faltam > 0 && (
+          <dl className="trio">
+            <div><dt>Lido</dt><dd>{porcento(livro)}%</dd></div>
+            <div><dt>Faltam</dt><dd>{faltam} p.</dd></div>
+            {ritmo > 0 && <div><dt>No seu ritmo</dt><dd>{Math.ceil(faltam / ritmo)} {Math.ceil(faltam / ritmo) === 1 ? 'dia' : 'dias'}</dd></div>}
+          </dl>
+        )}
       </div>
 
       <section className="card pagina" aria-label="Atualizar leitura">
@@ -239,36 +294,18 @@ export function Sessions({ state, onBack }: { state: AppState; onBack: () => voi
   useEffect(() => setDia(null), [mes]);
   const dias = new Map<string, number>();
   for (const s of state.sessions) dias.set(s.date, (dias.get(s.date) ?? 0) + s.pages);
-  const primeiro = `${mes}-01`;
-  const vizinho = (n: number) => { const d = new Date(`${primeiro}T12:00:00Z`); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7); };
-  const recuo = new Date(`${primeiro}T12:00:00Z`).getUTCDay();
-  const total = Number(somarDias(`${vizinho(1)}-01`, -1).slice(8));
   const lista = state.sessions.filter((s) => (dia ? s.date === dia : s.date.startsWith(mes)));
   const doMes = state.sessions.filter((s) => s.date.startsWith(mes));
-  const nomeDoMes = formatarDia(primeiro, { month: 'long', year: 'numeric' });
   return (
     <>
       <header className="topo barra"><button className="icone" onClick={onBack} aria-label="Voltar para a Biblioteca"><Icone nome="volta" /></button><h1>Dias de leitura</h1><span className="icone" /></header>
-      <section className="card calendario" aria-label={nomeDoMes}>
-        <div className="linha">
-          <button className="icone" onClick={() => setMes(vizinho(-1))} aria-label="Mês anterior"><Icone nome="volta" /></button>
-          <h2 className="capitular">{nomeDoMes}</h2>
-          <button className="icone" onClick={() => setMes(vizinho(1))} disabled={mes >= hoje.slice(0, 7)} aria-label="Próximo mês"><Icone nome="avanca" /></button>
-        </div>
-        <div className="mes">
-          {['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'].map((d) => <small key={d}>{d}</small>)}
-          {Array.from({ length: total }, (_, i) => {
-            const data = `${mes}-${String(i + 1).padStart(2, '0')}`;
-            const leu = dias.has(data);
-            return <button key={data} className={leu ? 'leu' : ''} style={i === 0 ? { gridColumnStart: recuo + 1 } : undefined} disabled={!leu} aria-pressed={leu ? dia === data : undefined} aria-current={data === hoje ? 'date' : undefined} aria-label={`${i + 1}${leu ? `, ${dias.get(data)} páginas` : ''}`} onClick={() => setDia(dia === data ? null : data)}>{i + 1}</button>;
-          })}
-        </div>
+      <Calendario mes={mes} mudar={setMes} ate={hoje.slice(0, 7)} dia={(data) => (dias.has(data) ? { classe: 'leu', nome: `${dias.get(data)} páginas`, aberto: dia === data, abrir: () => setDia(dia === data ? null : data) } : null)}>
         <dl className="trio">
           <div><dt>Dias</dt><dd>{new Set(doMes.map((s) => s.date)).size}</dd></div>
           <div><dt>Páginas</dt><dd>{doMes.reduce((n, s) => n + s.pages, 0)}</dd></div>
           <div><dt>Minutos</dt><dd>{doMes.reduce((n, s) => n + s.minutes, 0)}</dd></div>
         </dl>
-      </section>
+      </Calendario>
       {lista.length === 0 ? <p className="muted centro">Nenhuma leitura registrada neste mês.</p> : (
         <ul className="grupo sessoes">{lista.map((s, i) => (
           <li key={i}><span><strong>{s.book}</strong><small className="capitular">{formatarDia(s.date, { weekday: 'short', day: 'numeric', month: 'long' })}</small></span><span className="num">{[s.pages ? `${s.pages} p.` : '', s.minutes ? `${s.minutes} min` : ''].filter(Boolean).join(' · ') || 'ajuste'}</span></li>

@@ -1,6 +1,7 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual, type ScryptOptions } from 'node:crypto';
 import type { AstroCookies } from 'astro';
 import { db, transacao, type Consulta, type Linha } from '../lib/db';
+import { correioLigado, enviarEmail } from './correio';
 import { Erro, email, inteiro, texto, type Dados } from './http';
 
 export type Papel = 'master' | 'moderador' | 'aluno';
@@ -115,6 +116,29 @@ export const donoDoLink = (token: string): Promise<Linha | undefined> =>
     [hashDoToken(token)],
   );
 
+// ---- Confirmação de e-mail ----
+
+async function pedirConfirmacao(u: { id: number; tenant: number }, endereco: string): Promise<boolean> {
+  if (!correioLigado()) return false;
+  const token = novoToken();
+  await db.gravar('DELETE FROM email_verifications WHERE user_id = ?', [u.id]);
+  await db.gravar('INSERT INTO email_verifications (tenant_id, user_id, email, token_hash, expires_at) VALUES (?, ?, ?, ?, UTC_TIMESTAMP() + INTERVAL 3 DAY)', [u.tenant, u.id, endereco, hashDoToken(token)]);
+  return enviarEmail(endereco, 'Confirme seu e-mail', { titulo: 'Falta só confirmar', texto: 'Confirme este endereço para poder recuperar sua senha quando precisar.', botao: 'Confirmar e-mail', caminho: `/confirmar/${token}` });
+}
+
+export async function confirmarEmail(token: string): Promise<boolean> {
+  const pedido = await db.uma('SELECT id, user_id, email FROM email_verifications WHERE token_hash = ? AND used_at IS NULL AND expires_at > UTC_TIMESTAMP()', [hashDoToken(token)]);
+  if (!pedido) return false;
+  try {
+    await db.gravar('UPDATE users SET email = ?, email_verified_at = UTC_TIMESTAMP() WHERE id = ?', [pedido.email, pedido.user_id]);
+  } catch (erro) {
+    if ((erro as { code?: string }).code === 'ER_DUP_ENTRY') return false;
+    throw erro;
+  }
+  await db.gravar('UPDATE email_verifications SET used_at = UTC_TIMESTAMP() WHERE id = ?', [pedido.id]);
+  return true;
+}
+
 // ---- Clube por convite ----
 
 export async function entrarNoClube(usuario: { id: number; tenant: number }, codigo: string): Promise<void> {
@@ -164,8 +188,54 @@ export const acoesDeConta: Record<string, (dados: Dados, ctx: Contexto) => Promi
       if ((erro as { code?: string }).code === 'ER_DUP_ENTRY') throw new Erro('Este e-mail já tem cadastro. Entre ou peça um link de acesso ao seu líder.');
       throw erro;
     }
+    void pedirConfirmacao({ id, tenant: TENANT }, endereco);
     await abrirSessao(cookies, { id, tenant_id: TENANT }, agente);
     return { papel: 'aluno' };
+  },
+
+  /** Sempre responde igual, para não revelar quem tem conta. */
+  async esqueciSenha(dados, { ip }) {
+    const endereco = email(dados);
+    if (!correioLigado()) throw new Erro('Peça um novo link de acesso ao seu líder.');
+    limitar(`esqueci:${endereco}`, 4);
+    limitar(`esqueci-ip:${ip}`, 30);
+    void (async () => {
+      const u = await db.uma('SELECT id, name FROM users WHERE tenant_id = ? AND email = ? AND is_active = 1 AND deleted_at IS NULL', [TENANT, endereco]);
+      if (!u) return;
+      const caminho = await criarLinkDeAcesso(db, TENANT, u.id);
+      await enviarEmail(endereco, 'Crie uma nova senha', { titulo: `Olá, ${u.name.split(' ')[0]}`, texto: 'Você pediu para trocar a senha do Mergulhando na Palavra. O link vale por 3 dias e só funciona uma vez.', botao: 'Criar nova senha', caminho });
+    })().catch((erro) => console.error('[esqueci]', (erro as Error).message));
+    return { ok: true };
+  },
+
+  async confirmacaoReenviar(_dados, { cookies }) {
+    const u = await exigirUsuario(cookies);
+    limitar(`confirmar:${u.id}`, 4);
+    if (!(await pedirConfirmacao(u, u.email))) throw new Erro('O e-mail não saiu agora. Tente mais tarde.');
+    return { ok: true };
+  },
+
+  /** O endereço só muda depois que a pessoa abre o link enviado para o novo. */
+  async emailTrocar(dados, { cookies }) {
+    const u = await exigirUsuario(cookies);
+    limitar(`email:${u.id}`, 6);
+    const novo = email(dados);
+    if (u.papel === 'master') throw new Erro('O e-mail do master muda na hospedagem.');
+    if (novo === emailDoMaster()) throw new Erro('Use outro e-mail.');
+    if (!(await conferirSenha(String(dados.atual ?? '').slice(0, 200), (await db.uma('SELECT password_hash FROM users WHERE id = ?', [u.id]))?.password_hash))) throw new Erro('A senha não confere.');
+    if (!(await pedirConfirmacao(u, novo))) throw new Erro('O e-mail não saiu agora. Tente mais tarde.');
+    return { ok: true };
+  },
+
+  /** Apaga a conta do aluno e tudo o que é dele. Não tem volta. */
+  async contaExcluir(dados, { cookies }) {
+    const u = await exigirUsuario(cookies);
+    limitar(`excluir:${u.id}`, 6);
+    if (u.papel !== 'aluno') throw new Erro('Conta de liderança só pode ser encerrada pelo master.', 403);
+    if (!(await conferirSenha(String(dados.atual ?? '').slice(0, 200), (await db.uma('SELECT password_hash FROM users WHERE id = ?', [u.id]))?.password_hash))) throw new Erro('A senha não confere.');
+    await db.gravar('DELETE FROM users WHERE id = ?', [u.id]);
+    cookies.delete(COOKIE, { path: '/' });
+    return { ok: true };
   },
 
   async definirSenha(dados, { cookies, agente, ip }) {

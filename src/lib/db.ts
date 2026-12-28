@@ -1,5 +1,7 @@
 import mysql from 'mysql2/promise';
 import schemaSql from '../../database/schema.sql?raw';
+import { BOOKS } from './bible-books';
+import { DIAS_DO_PLANO, leituraDoDia } from './plano';
 
 /**
  * Conexão com MySQL/MariaDB. Só conecta quando uma rota usa o banco.
@@ -16,7 +18,7 @@ const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
  * Aumente a cada mudança no schema.sql. O arquivo inteiro roda de novo: tabela
  * nova entra sozinha; coluna nova em tabela existente exige ALTER em `migrate`.
  */
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 let pool: mysql.Pool | null = null;
 let ready: Promise<void> | null = null;
@@ -60,6 +62,13 @@ async function migrate(): Promise<void> {
 
     const statements = schemaSql.replace(/^\s*--.*$/gm, '').split(/;\s*(?:\n|$)/).map((sql) => sql.trim()).filter(Boolean);
     for (const sql of statements) await connection.query(sql);
+    // Catálogos que saem do código: livros da Bíblia e plano anual.
+    await connection.query(
+      "INSERT IGNORE INTO bible_books (version_id, book_order, code, name, testament, chapters) SELECT v.id, x.o, x.c, x.n, x.t, x.k FROM bible_versions v JOIN (" +
+        BOOKS.map((_, i) => (i ? 'SELECT ?, ?, ?, ?, ?' : 'SELECT ? AS o, ? AS c, ? AS n, ? AS t, ? AS k')).join(' UNION ALL ') + ") x WHERE v.code = 'LIVRE'",
+      BOOKS.flatMap((b, i) => [i + 1, b.id, b.name, i < 39 ? 'old' : 'new', b.chapters]),
+    );
+    await connection.query('INSERT IGNORE INTO reading_plan_days (day_number, references_json) VALUES ?', [Array.from({ length: DIAS_DO_PLANO }, (_, i) => [i + 1, JSON.stringify(leituraDoDia(i + 1))])]);
     await connection.query('INSERT IGNORE INTO schema_version (version) VALUES (?)', [SCHEMA_VERSION]);
   } finally {
     await connection.query("SELECT RELEASE_LOCK('mergulhando_schema')").catch(() => {});

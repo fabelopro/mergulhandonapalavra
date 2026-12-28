@@ -2,6 +2,7 @@
 import Base from '../../layouts/Base.astro';
 import AppShell from '../../components/AppShell';
 import { isDatabaseConfigured } from '../../lib/db';
+import { correioLigado } from '../../server/correio';
 
 export const prerender = false;
 
@@ -10,5 +11,5 @@ const convite = Astro.url.searchParams.get('convite')?.slice(0, 40) || undefined
 ---
 
 <Base titulo="Mergulhando na Palavra">
-  <AppShell client:load modo={modo} convite={convite} />
+  <AppShell client:load modo={modo} convite={convite} correio={correioLigado()} />
 </Base>

@@ -1,0 +1,22 @@
+---
+import Base from '../../layouts/Base.astro';
+import '../../styles/app.css';
+import { isDatabaseConfigured } from '../../lib/db';
+import { confirmarEmail } from '../../server/conta';
+
+export const prerender = false;
+
+Astro.response.headers.set('Cache-Control', 'no-store');
+// Antivírus de e-mail abre links sozinho: a confirmação só vale no toque do botão.
+const tocou = Astro.request.method === 'POST';
+const certo = tocou && isDatabaseConfigured() && (await confirmarEmail(Astro.params.token ?? '').catch(() => false));
+if (tocou && !certo) Astro.response.status = 404;
+---
+
+<Base titulo="Confirmar e-mail · Mergulhando na Palavra">
+  <main class="login">
+    {!tocou && <><h1>Confirme seu e-mail</h1><p class="lead">Ele serve para você recuperar a senha.</p><form method="post"><button class="btn" type="submit">Confirmar</button></form></>}
+    {tocou && certo && <><h1>E-mail confirmado</h1><p class="lead">Tudo certo com a sua conta.</p><a class="btn" href="/app">Abrir o app</a></>}
+    {tocou && !certo && <><h1>Este link não vale mais</h1><p class="lead">Ele venceu ou já foi usado. Peça outro no seu perfil.</p><a class="btn" href="/app">Abrir o app</a></>}
+  </main>
+</Base>

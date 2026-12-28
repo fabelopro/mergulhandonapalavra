@@ -45,10 +45,11 @@ const Ciente = () => <label className="check"><input name="ciente" type="checkbo
 /** Entrada e cadastro do app. */
 const nomeLembrado = () => { try { return localStorage.getItem('mergulhando-nome') ?? ''; } catch { return ''; } };
 
-export function Conta({ demo, convite, onEnter }: { demo: boolean; convite?: string; onEnter: (papel?: string) => void }) {
+export function Conta({ demo, convite, correio, onEnter }: { demo: boolean; convite?: string; correio: boolean; onEnter: (papel?: string) => void }) {
   const [criando, setCriando] = useState(Boolean(convite) && !demo);
   const [comConvite, setComConvite] = useState(false);
   const [nome] = useState(nomeLembrado);
+  const [esqueci, setEsqueci] = useState(false);
   const [igrejas, setIgrejas] = useState<Igreja[] | null>(null);
   useEffect(() => {
     if (criando && !igrejas) api<Igreja[]>('conta').then(setIgrejas, () => setIgrejas([]));
@@ -59,6 +60,7 @@ export function Conta({ demo, convite, onEnter }: { demo: boolean; convite?: str
     if (criando && dados.codigo) location.href = `/app?convite=${encodeURIComponent(String(dados.codigo).trim())}`;
     else onEnter(papel);
   });
+  if (esqueci) return <EsqueciSenha aoVoltar={() => setEsqueci(false)} />;
   return (
     <main className="login entrada">
       <Mestre altura={criando ? 190 : 270} />
@@ -90,9 +92,33 @@ export function Conta({ demo, convite, onEnter }: { demo: boolean; convite?: str
         <>
           {!criando && <button className="btn-ghost largo" onClick={() => { setComConvite(true); setCriando(true); }}>Recebi um convite de turma</button>}
           <button className="btn-subtle" onClick={() => { setComConvite(false); setCriando(!criando); }}>{criando ? 'Já tenho conta' : 'Criar conta'}</button>
-          {!criando && <p className="muted" style={{ fontSize: 13 }}>Esqueceu a senha? Peça um novo link de acesso ao seu líder.</p>}
+          {!criando && (correio ? <button className="btn-subtle" onClick={() => setEsqueci(true)}>Esqueci minha senha</button> : <p className="muted" style={{ fontSize: 13 }}>Esqueceu a senha? Peça um novo link de acesso ao seu líder.</p>)}
+          <p className="privacidade"><a href="/privacidade">Privacidade</a></p>
         </>
       )}
+    </main>
+  );
+}
+
+function EsqueciSenha({ aoVoltar }: { aoVoltar: () => void }) {
+  const [enviado, setEnviado] = useState('');
+  const { erro, enviando, onSubmit } = useEnvio(async (dados) => {
+    await api('conta', 'esqueciSenha', dados);
+    setEnviado(String(dados.email));
+  });
+  return (
+    <main className="login entrada">
+      <Mestre altura={200} />
+      <h1>{enviado ? 'Olhe seu e-mail' : 'Esqueci minha senha'}</h1>
+      <p className="lead">{enviado ? `Se ${enviado} tiver cadastro, o link chega em instantes. Confira também o spam.` : 'Enviamos um link para você criar outra.'}</p>
+      {!enviado && (
+        <form onSubmit={onSubmit}>
+          <label className="field"><span>E-mail</span><input name="email" type="email" autoComplete="email" autoFocus required /></label>
+          {erro && <p className="error" role="alert">{erro}</p>}
+          <button className="btn" type="submit" disabled={enviando}>Enviar link</button>
+        </form>
+      )}
+      <button className="btn-subtle" onClick={aoVoltar}>Voltar para a entrada</button>
     </main>
   );
 }

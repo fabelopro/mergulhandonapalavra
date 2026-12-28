@@ -108,6 +108,8 @@ export function BookCover({ title, author, cover = null, large = false }: { titl
 }
 
 const TRACOS = {
+  grade: 'M4 4h6.5v6.5H4zM13.5 4H20v6.5h-6.5zM4 13.5h6.5V20H4zM13.5 13.5H20V20h-6.5z', lista: 'M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01',
+  enviar: 'M12 15V4M8 7.5L12 3.5l4 4M5 12v7h14v-7', marcador: 'M7 4h10v16l-5-4-5 4z', estrela: 'M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z', sino: 'M6 16V11a6 6 0 1 1 12 0v5l2 2H4zM10 21h4', lugar: 'M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z', fixar: 'M9 4h6l-1 6 3 3v2H7v-2l3-3zM12 15v6',
   mais: 'M12 5v14M5 12h14', menos: 'M5 12h14', busca: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4', calendario: 'M5 6h14v14H5zM5 10h14M9 3v4M15 3v4',
   ordem: 'M8 5v14M8 19l-3-3M8 19l3-3M16 19V5M16 5l-3 3M16 5l3 3', volta: 'M15 5l-7 7 7 7', avanca: 'M9 5l7 7-7 7', fecha: 'M6 6l12 12M18 6L6 18',
   codigo: 'M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M8 9v6M11 9v6M13.5 9v6M16 9v6',

@@ -9,13 +9,25 @@ export interface Session { date: string; book: string; pages: number; minutes: n
 export interface BookNote { id: string; page: number | null; text: string; date: string }
 export interface Book {
   id: string; title: string; author: string; isbn: string; totalPages: number; currentPage: number;
-  status: BookStatus; rating: number | null; startedAt: string | null; notes: BookNote[]; cover: string | null;
+  status: BookStatus; rating: number | null; startedAt: string | null; finishedAt: string | null; notes: BookNote[]; cover: string | null;
 }
 /** Livro achado nas bases públicas. */
 export interface FoundBook { isbn: string; title: string; author: string; pages: number | null; cover: string | null }
 export interface Club {
-  id: string; name: string; book: string; cadence: string; occupied: number; capacity: number | null; members: Diver[];
+  id: string; name: string; book: string; cadence: string; occupied: number; capacity: number | null; members: Diver[]; next: Meeting | null;
 }
+/** Datas locais de São Paulo: AAAA-MM-DDTHH:MM. */
+export interface Meeting { id: string; title: string; start: string; place: string; url: string; notes: string }
+export interface Speech { id: string; author: Diver; text: string; at: string; canDelete: boolean }
+export interface ClubPost extends Speech { pinned: boolean; comments: Speech[] }
+export interface ClubRoom { id: string; leader: boolean; member: boolean; meetings: Meeting[]; posts: ClubPost[] }
+export interface AppEvent { id: string; title: string; description: string; start: string; end: string | null; place: string; url: string; occupied: number; capacity: number | null; going: boolean }
+export interface Achievement { code: string; name: string; description: string; target: number; progress: number; points: number | null; unlocked: boolean; date: string | null; times: number }
+export interface Celebration { id: string; code: string; name: string; description: string; points: number }
+export interface VerseRef { book: string; chapter: number; verse: number }
+export interface VerseMark extends VerseRef { color: string | null; note: string }
+export interface VerseHit extends VerseRef { text: string }
+export interface StrongEntry { id: string; lemma: string; translit: string; gloss: string; count: number; portuguese: string[] }
 /** Clube que a pessoa ainda pode entrar sem convite. Sem nomes nem fotos de quem está nele. */
 export interface OpenClub { id: string; name: string; description: string; book: string; cadence: string; occupied: number; capacity: number | null }
 export interface Lesson { id: string; title: string; body: string; video: string; done: boolean }
@@ -24,7 +36,7 @@ export interface Course {
   enrolled: boolean; lessons: Lesson[];
 }
 export interface Message { id: string; title: string; body: string; date: string; read: boolean }
-export interface MissionDay { date: string; done: boolean }
+export interface MissionDay { date: string; done: boolean; reflection?: string | null }
 
 export interface AppState {
   user: Diver & { email?: string; role: Papel; church?: string };
@@ -36,8 +48,20 @@ export interface AppState {
   clubs: Club[];
   openClubs: OpenClub[];
   courses: Course[];
+  events: AppEvent[];
   messages: Message[];
   missions: MissionDay[];
+  /** Dias em que compartilhou um versículo (missão "Espalhe a Palavra"). */
+  shares: string[];
+  achievements: Achievement[];
+  celebrate: Celebration[];
+  /** Plano anual: começo e dias já lidos. */
+  plan: { start: string | null; done: number[] };
+  marks: VerseMark[];
+  yearGoal: number | null;
+  reminder: string | null;
+  /** E-mail: envio ligado na hospedagem e endereço confirmado. */
+  mail: { on: boolean; verified: boolean };
   bible: { book: string; chapter: number };
   theme: 'light' | 'dark';
   /** Já passou pelas boas-vindas. */

@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto';
 import { db, transacao, type Consulta, type Linha, type Params } from '../lib/db';
-import { hojeIso, somarDias } from '../lib/datas';
+import { hojeIso, localParaUtc, somarDias, utcParaLocal } from '../lib/datas';
 import { criarLinkDeAcesso, emailDoMaster, encerrarSessoes, type Usuario } from './conta';
 import { dataOuNulo, email, Erro, inteiro, inteiroOuNulo, opcao, texto, type Dados } from './http';
 
@@ -44,13 +44,14 @@ async function pessoaPermitida(u: Usuario, pessoa: number): Promise<Linha> {
 }
 
 /** Curso ou clube que `u` pode editar. */
-async function itemEditavel(u: Usuario, tabela: 'courses' | 'clubs', item: number): Promise<Linha> {
+async function itemEditavel(u: Usuario, tabela: 'courses' | 'clubs' | 'events', item: number): Promise<Linha> {
   const regiao = daRegiao(u, 'church_id');
   const linha = await db.uma(`SELECT * FROM ${tabela} WHERE id = ? AND tenant_id = ? AND ${regiao.sql}`, [item, u.tenant, ...regiao.params]);
   if (!linha) throw new Erro('Não encontrado na sua região.', 404);
   return linha;
 }
 
+const NOME_DO_STATUS: Record<string, string> = { na_fila: 'Na fila', em_jornada: 'Em jornada', concluido: 'Concluído', pausado: 'Pausado' };
 const ATIVIDADE = `SELECT user_id, logged_on AS dia FROM reading_logs WHERE logged_on >= ?
   UNION SELECT c.user_id, m.mission_date AS dia FROM mission_completions c JOIN daily_missions m ON m.id = c.mission_id WHERE m.mission_date >= ?`;
 
@@ -76,6 +77,13 @@ function linkOuNulo(dados: Dados, campo: string, rotulo: string): string | null 
   return valor || null;
 }
 
+function dataHora(dados: Dados, campo: string, rotulo: string, obrigatorio = true): string | null {
+  const valor = texto(dados, campo, rotulo, { max: 16, obrigatorio });
+  if (!valor) return null;
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(valor) || Number.isNaN(Date.parse(`${valor}:00Z`))) throw new Erro(`${rotulo}: data inválida.`);
+  return localParaUtc(valor);
+}
+
 export const acoesDoPainel: Record<string, (dados: Dados, u: Usuario) => Promise<unknown>> = {
   async inicio(_dados, u) {
     const regiao = daRegiao(u, 'id');
@@ -94,7 +102,7 @@ export const acoesDoPainel: Record<string, (dados: Dados, u: Usuario) => Promise
     const hoje = hojeIso();
     const ha7 = somarDias(hoje, -6);
     const ha30 = somarDias(hoje, -29);
-    const [totais, serie, igrejas, parados, cursos] = await Promise.all([
+    const [totais, serie, igrejas, parados, cursos, estantes] = await Promise.all([
       db.uma(
         `SELECT COUNT(*) AS alunos, COALESCE(SUM(p.created_at >= ?), 0) AS novos,
            (SELECT COUNT(DISTINCT a.user_id) FROM (${ATIVIDADE}) a JOIN users p ON p.id = a.user_id WHERE ${alunos}) AS ativos,
@@ -126,9 +134,12 @@ export const acoesDoPainel: Record<string, (dados: Dados, u: Usuario) => Promise
          WHERE co.status <> 'archived' AND ${alunos} GROUP BY co.id ORDER BY inscritos DESC LIMIT 6`,
         base,
       ),
+      db.linhas(`SELECT b.status, COUNT(*) AS total, SUM(b.current_page) AS lidas, SUM(b.total_pages) AS paginas FROM user_books b JOIN users p ON p.id = b.user_id WHERE ${alunos} GROUP BY b.status`, base),
     ]);
     const porDia = new Map(serie.map((s) => [s.dia, Number(s.total)]));
     return {
+      livros: Object.fromEntries(estantes.map((e) => [NOME_DO_STATUS[e.status], Number(e.total)])),
+      paginas: { lidas: estantes.reduce((n, e) => n + Number(e.lidas), 0), total: estantes.reduce((n, e) => n + Number(e.paginas), 0) },
       totais: Object.fromEntries(Object.entries(totais!).map(([k, v]) => [k, Number(v)])),
       serie: Array.from({ length: 30 }, (_, i) => somarDias(ha30, i)).map((dia) => ({ dia, total: porDia.get(dia) ?? 0 })),
       igrejas: igrejas.map((i) => ({ ...i, paginas: Number(i.paginas) })),
@@ -286,7 +297,8 @@ export const acoesDoPainel: Record<string, (dados: Dados, u: Usuario) => Promise
   async clube(dados, u) {
     const c = await itemEditavel(u, 'clubs', id(dados));
     const membros = await db.linhas("SELECT p.id, p.name AS nome FROM club_members m JOIN users p ON p.id = m.user_id WHERE m.club_id = ? AND m.status = 'active' ORDER BY p.name", [c.id]);
-    return { id: c.id, nome: c.name, descricao: c.description ?? '', livro: c.book_title ?? '', autor: c.book_author ?? '', cadencia: c.cadence ?? '', dia: c.weekday, formato: c.format ?? '', vagas: c.capacity, igreja: c.church_id, status: c.status, aberto: !c.is_private, codigo: c.invite_code, membros };
+    const encontros = await db.linhas('SELECT * FROM club_meetings WHERE club_id = ? AND starts_at > UTC_TIMESTAMP() - INTERVAL 30 DAY ORDER BY starts_at', [c.id]);
+    return { id: c.id, nome: c.name, descricao: c.description ?? '', livro: c.book_title ?? '', autor: c.book_author ?? '', cadencia: c.cadence ?? '', dia: c.weekday, formato: c.format ?? '', vagas: c.capacity, igreja: c.church_id, status: c.status, aberto: !c.is_private, codigo: c.invite_code, membros, encontros: encontros.map((e) => ({ id: e.id, titulo: e.title, inicio: utcParaLocal(e.starts_at), local: e.location ?? '', link: e.meeting_url ?? '', notas: e.notes ?? '' })) };
   },
 
   async clubeSalvar(dados, u) {
@@ -297,6 +309,53 @@ export const acoesDoPainel: Record<string, (dados: Dados, u: Usuario) => Promise
     if (novo) return { id: (await db.gravar('INSERT INTO clubs (church_id, name, description, book_title, book_author, cadence, weekday, format, capacity, status, is_private, tenant_id, owner_id, invite_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [...valores, u.tenant, u.id, novoCodigo()])).id };
     await db.gravar('UPDATE clubs SET church_id = ?, name = ?, description = ?, book_title = ?, book_author = ?, cadence = ?, weekday = ?, format = ?, capacity = ?, status = ?, is_private = ? WHERE id = ?', [...valores, id(dados)]);
     return { id: id(dados) };
+  },
+
+  async encontroSalvar(dados, u) {
+    const c = await itemEditavel(u, 'clubs', id(dados, 'clube'));
+    const valores: Params = [texto(dados, 'titulo', 'Título'), dataHora(dados, 'inicio', 'Dia e hora'), texto(dados, 'local', 'Local', { max: 255, obrigatorio: false }) || null, linkOuNulo(dados, 'link', 'Link da reunião'), texto(dados, 'notas', 'O que ler ou levar', { max: 2000, obrigatorio: false }) || null];
+    if (dados.id == null) await db.gravar('INSERT INTO club_meetings (title, starts_at, location, meeting_url, notes, tenant_id, club_id) VALUES (?, ?, ?, ?, ?, ?, ?)', [...valores, u.tenant, c.id]);
+    else await db.gravar('UPDATE club_meetings SET title = ?, starts_at = ?, location = ?, meeting_url = ?, notes = ? WHERE id = ? AND club_id = ?', [...valores, id(dados), c.id]);
+  },
+
+  async encontroExcluir(dados, u) {
+    const c = await itemEditavel(u, 'clubs', id(dados, 'clube'));
+    await db.gravar('DELETE FROM club_meetings WHERE id = ? AND club_id = ?', [id(dados), c.id]);
+  },
+
+  async eventos(_dados, u) {
+    const regiao = daRegiao(u, 'v.church_id');
+    const linhas = await db.linhas(
+      `SELECT v.id, v.title AS titulo, v.status, v.capacity AS vagas, v.starts_at, v.location AS local, v.church_id AS igreja, i.name AS igrejaNome, i.city AS cidade,
+         (SELECT COUNT(*) FROM enrollments e WHERE e.event_id = v.id AND e.status IN ('enrolled','attended')) AS inscritos
+       FROM events v LEFT JOIN churches i ON i.id = v.church_id WHERE v.tenant_id = ? AND (v.church_id IS NULL OR ${regiao.sql}) ORDER BY v.status = 'archived', v.starts_at < UTC_TIMESTAMP(), ABS(TIMESTAMPDIFF(MINUTE, v.starts_at, UTC_TIMESTAMP())) LIMIT 200`,
+      [u.tenant, ...regiao.params],
+    );
+    return linhas.map(({ starts_at, ...v }) => ({ ...v, inicio: utcParaLocal(starts_at), editavel: u.papel === 'master' || v.igreja !== null }));
+  },
+
+  async evento(dados, u) {
+    const v = await itemEditavel(u, 'events', id(dados));
+    const inscritos = await db.linhas("SELECT p.id, p.name AS nome, e.status = 'attended' AS veio FROM enrollments e JOIN users p ON p.id = e.user_id WHERE e.event_id = ? AND e.status IN ('enrolled','attended') ORDER BY p.name", [v.id]);
+    return { id: v.id, titulo: v.title, descricao: v.description ?? '', inicio: utcParaLocal(v.starts_at), fim: v.ends_at ? utcParaLocal(v.ends_at) : '', local: v.location ?? '', link: v.event_url ?? '', vagas: v.capacity, igreja: v.church_id, status: v.status, inscritos };
+  },
+
+  async eventoSalvar(dados, u) {
+    const novo = dados.id == null;
+    if (!novo) await itemEditavel(u, 'events', id(dados));
+    const igreja = await igrejaPermitida(u, inteiroOuNulo(dados, 'igreja', 'Igreja', ID));
+    const inicio = dataHora(dados, 'inicio', 'Começa');
+    const fim = dataHora(dados, 'fim', 'Termina', false);
+    if (fim && fim <= inicio!) throw new Erro('O fim precisa ser depois do começo.');
+    const valores: Params = [igreja, texto(dados, 'titulo', 'Título'), texto(dados, 'descricao', 'Descrição', { max: 5000, obrigatorio: false }) || null, inicio, fim, texto(dados, 'local', 'Local', { max: 255, obrigatorio: false }) || null, linkOuNulo(dados, 'link', 'Link'), inteiroOuNulo(dados, 'vagas', 'Vagas', { min: 1, max: 100_000 }), opcao(dados, 'status', 'Situação', ['draft', 'open', 'closed', 'archived'])];
+    if (novo) return { id: (await db.gravar('INSERT INTO events (church_id, title, description, starts_at, ends_at, location, event_url, capacity, status, tenant_id, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [...valores, u.tenant, u.id])).id };
+    await db.gravar('UPDATE events SET church_id = ?, title = ?, description = ?, starts_at = ?, ends_at = ?, location = ?, event_url = ?, capacity = ?, status = ? WHERE id = ?', [...valores, id(dados)]);
+    return { id: id(dados) };
+  },
+
+  async eventoPresenca(dados, u) {
+    const v = await itemEditavel(u, 'events', id(dados));
+    await db.gravar("UPDATE enrollments SET status = ? WHERE event_id = ? AND user_id = ? AND status IN ('enrolled','attended')", [dados.veio === true ? 'attended' : 'enrolled', v.id, id(dados, 'pessoa')]);
   },
 
   async clubeNovoCodigo(dados, u) {

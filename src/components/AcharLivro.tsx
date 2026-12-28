@@ -4,6 +4,7 @@ import { lerIsbn, pareceIsbn } from '../lib/isbn';
 import { criarLeitor, lerDaFoto } from '../lib/leitor';
 import { reduzirImagem } from '../lib/imagem';
 import { BookCover, Icone } from './brand';
+import { TrocarVista, useVista } from './Vista';
 
 /** Livro escolhido, com a capa já no formato que o app guarda. */
 export type Escolhido = Omit<FoundBook, 'cover'> & { cover: string | null };
@@ -36,6 +37,7 @@ export function AcharLivro({ state, camera: jaComCamera = false, onEscolher, onB
   const [resposta, setResposta] = useState<{ q: string; livros: FoundBook[] } | null>(null);
   const [erro, setErro] = useState('');
   const [ocupado, setOcupado] = useState(false);
+  const [vista, setVista] = useVista('busca');
   const vez = useRef(0);
 
   const escolher = async (livro: FoundBook) => {
@@ -95,8 +97,9 @@ export function AcharLivro({ state, camera: jaComCamera = false, onEscolher, onB
         {erro && <p className="error" role="alert" style={{ marginTop: 18 }}>{erro}</p>}
         {!ocupado && resposta?.livros.length === 0 && <div className="nao-achei"><h2>{codigo ? 'Não achei este código' : `Nada com “${resposta.q}”`}</h2><p className="muted">{codigo ? 'Nem toda edição está nas bases. Cadastre à mão, o código já vai preenchido.' : 'Tente outra parte do título ou o nome do autor.'}</p></div>}
       </div>
-      {!ocupado && resposta && resposta.livros.length > 0 && (
-        <ul className="achados">
+      {!ocupado && resposta && resposta.livros.length > 0 && (<>
+        <div className="linha achados-topo"><p className="contagem">{resposta.livros.length} {resposta.livros.length === 1 ? 'livro' : 'livros'}</p><TrocarVista vista={vista} mudar={setVista} /></div>
+        <ul className={vista === 'grade' ? 'estantes' : 'achados'}>
           {resposta.livros.map((l, i) => {
             const tenho = l.isbn && state.books.some((b) => b.isbn === l.isbn);
             return (
@@ -107,7 +110,7 @@ export function AcharLivro({ state, camera: jaComCamera = false, onEscolher, onB
             );
           })}
         </ul>
-      )}
+      </>)}
 
       <button className={resposta?.livros.length === 0 || erro ? 'btn largo' : 'btn-subtle a-mao'} onClick={manual}>Cadastrar à mão</button>
       {camera && <Camera onFechar={() => setCamera(false)} onCodigo={(isbn) => { setCamera(false); setTermo(isbn); }} />}
