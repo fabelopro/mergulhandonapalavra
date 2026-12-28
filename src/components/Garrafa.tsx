@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { garrafaDoDia } from '../lib/garrafa';
 import { PONTOS } from '../lib/pontos';
-import type { VersoDoDia } from '../lib/versiculos';
+import { versoDoDia, type VersoDoDia } from '../lib/versiculos';
+import { hojeIso } from '../lib/datas';
+import type { AppState } from '../lib/tipos';
 import type { Agir } from './Livros';
 import { Partilhar } from './Partilhar';
 import { Icone } from './brand';
@@ -10,15 +12,16 @@ const GUARDADA = 'garrafa-aberta';
 const lerAberta = () => { try { return localStorage.getItem(GUARDADA); } catch { return null; } };
 
 /**
- * Espalhe a Palavra. Antes da leitura, a garrafa está trancada; depois dela,
- * chega lacrada; aberta, revela para quem mandar o versículo; enviada, vira
- * missão realizada.
+ * Espalhe a Palavra, a missão do dia. Chega lacrada; aberta, revela a Palavra e
+ * para quem mandar; enviada, vira missão realizada.
  */
-export function Garrafa({ dia, verso, lida, feita, agir }: { dia: string; verso: VersoDoDia; lida: boolean; feita: boolean; agir: Agir }) {
+export function Garrafa({ state, agir }: { state: AppState; agir: Agir }) {
+  const dia = hojeIso();
+  const verso = versoDoDia(dia);
+  const feita = state.shares.includes(dia);
   const [cena, setCena] = useState(false);
   const [aberta, setAberta] = useState(() => lerAberta() === dia);
   const { para } = garrafaDoDia(dia);
-  if (!lida) return <p className="garrafa-trancada"><span className="garrafa-foto" aria-hidden="true" /><span>Leia o versículo para liberar a <b>missão secreta</b> de hoje.</span></p>;
   return (
     <>
       <button type="button" className={`garrafa${feita ? ' realizada' : ''}`} onClick={() => setCena(true)}>
@@ -74,7 +77,7 @@ function Cena({ dia, verso, jaAberta, jaFeita, agir, aoAbrir, aoFechar }: { dia:
       <button type="button" className="icone cena-fechar" onClick={() => ref.current?.close()} aria-label="Fechar"><Icone nome="fecha" /></button>
       {(passo === 'lacrada' || passo === 'abrindo') && (
         <div className="cena-lacrada">
-          <h2>Alguém precisa do que você acabou de ler</h2>
+          <h2>Alguém precisa de uma Palavra hoje</h2>
           <p>Quebre o lacre para descobrir quem.</p>
           <button type="button" className="btn-ouro" disabled={passo === 'abrindo'} onClick={abrir}>Quebrar o lacre</button>
         </div>

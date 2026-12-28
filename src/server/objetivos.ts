@@ -17,7 +17,8 @@ export async function objetivosDaPessoa(u: Usuario): Promise<{ lista: Goal[]; ce
   const [metas, livros, biblia] = await Promise.all([
     db.linhas('SELECT * FROM goal_targets WHERE user_id = ? ORDER BY id', [u.id]),
     db.linhas('SELECT g.goal_id, b.id, b.status, b.finished_at, EXISTS (SELECT 1 FROM reading_logs l WHERE l.user_book_id = b.id AND l.pages_read > 0) AS lido FROM goal_books g JOIN user_books b ON b.id = g.user_book_id WHERE b.user_id = ?', [u.id]),
-    db.linhas("SELECT m.mission_date AS dia FROM mission_completions c JOIN daily_missions m ON m.id = c.mission_id WHERE c.user_id = ? UNION SELECT CAST(ref_id AS DATE) FROM points_ledger WHERE user_id = ? AND ref_type = 'plan'", [u.id, u.id]),
+    // Dias na Bíblia: os do plano e os antigos, em que o versículo era a missão (têm referência).
+    db.linhas("SELECT m.mission_date AS dia FROM mission_completions c JOIN daily_missions m ON m.id = c.mission_id WHERE c.user_id = ? AND m.reference_label IS NOT NULL UNION SELECT CAST(ref_id AS DATE) FROM points_ledger WHERE user_id = ? AND ref_type = 'plan'", [u.id, u.id]),
   ]);
   const lista: Goal[] = [];
   for (const o of objetivos) {

@@ -204,7 +204,7 @@ export function SalaDoClube({ id, state, agir, onBack }: { id: string; state: Ap
         <section className="meta-turma">
           <p><strong>{clube.week.done >= clube.week.target ? 'A turma bateu a meta da semana' : 'Meta da turma nesta semana'}</strong><span className="num">{clube.week.done}/{clube.week.target}</span></p>
           <div className="bar" aria-hidden="true"><i style={{ width: `${Math.min(100, (clube.week.done / clube.week.target) * 100)}%` }} /></div>
-          <small>Cada missão feita soma. Batendo a meta, quem participou ganha +{PONTOS.turma}.</small>
+          <small>Soma cada dia em que alguém lê, segue o plano da Bíblia ou espalha a Palavra. Batendo a meta, quem participou ganha +{PONTOS.turma}.</small>
         </section>
       )}
       {sala && sala.meetings.length > 0 && <section className="turmas"><h2>{sala.meetings.length === 1 ? 'Próximo encontro' : 'Próximos encontros'}</h2>{sala.meetings.slice(0, 4).map((e) => <Encontro key={e.id} e={e} clube={clube.name} />)}</section>}

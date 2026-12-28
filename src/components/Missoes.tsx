@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { AppState } from '../lib/tipos';
 import { formatarDia, hojeIso, inicioDaSemana, somarDias } from '../lib/datas';
 import { DIAS_DO_PLANO, leituraDoDia, nomeDoTrecho } from '../lib/plano';
-import { partesDoVerso, versoDoDia } from '../lib/versiculos';
+import { FIM_DA_MISSAO_DO_VERSICULO, versoDoDia } from '../lib/versiculos';
 import { nivelDe, PONTOS, sequencia } from '../lib/pontos';
 import type { Destino } from './Biblia';
 import { Garrafa } from './Garrafa';
@@ -11,30 +11,17 @@ import { metaDeHoje, type Agir } from './Livros';
 import { Icone } from './brand';
 import { Objetivos } from './Objetivos';
 
-/** Missão do dia e, depois dela, a garrafa com "Espalhe a Palavra". */
-export function MissaoDeHoje({ state, agir, onMission, comReflexao = false }: { state: AppState; agir: Agir; onMission: () => void; comReflexao?: boolean }) {
+/** Só a própria pessoa vê. Abre depois que o dia conta. */
+function Reflexao({ state, agir }: { state: AppState; agir: Agir }) {
   const hoje = hojeIso();
-  const verso = versoDoDia(hoje);
-  const [antes, grifo, depois] = partesDoVerso(verso);
   const feita = state.missions.find((m) => m.date === hoje && m.done);
-  const espalhou = state.shares.includes(hoje);
   const [texto, setTexto] = useState(feita?.reflection ?? '');
-  const mudou = texto.trim() !== (feita?.reflection ?? '');
+  if (!feita) return null;
   return (
-    <section className={`palavra${feita ? ' feita' : ''}`} aria-label="Missão de hoje">
-      <blockquote className={verso.text.length > 150 ? 'longo' : undefined}>{antes}{grifo && <mark>{grifo}</mark>}{depois}</blockquote>
-      <div className="linha">
-        <cite>{verso.reference}</cite>
-        {feita ? <span className="done-tag"><Icone nome="certo" tamanho={18} /> Missão feita</span> : <button className="btn-ouro" onClick={onMission}>Li hoje <b>+{PONTOS.missao}</b></button>}
-      </div>
-      {feita && comReflexao && (
-        <form className="reflexao" onSubmit={async (e) => { e.preventDefault(); await agir('missaoReflexao', { dia: hoje, texto }); }}>
-          <textarea aria-label="Reflexão de hoje" rows={texto ? 4 : 2} value={texto} onChange={(e) => setTexto(e.target.value)} maxLength={5000} placeholder="O que Deus falou com você hoje? Só você vê." />
-          {mudou && <button className="btn-ghost" type="submit">Guardar reflexão</button>}
-        </form>
-      )}
-      <Garrafa dia={hoje} verso={verso} lida={Boolean(feita)} feita={espalhou} agir={agir} />
-    </section>
+    <form className="reflexao" onSubmit={async (e) => { e.preventDefault(); await agir('missaoReflexao', { dia: hoje, texto }); }}>
+      <textarea aria-label="Reflexão de hoje" rows={texto ? 4 : 2} value={texto} onChange={(e) => setTexto(e.target.value)} maxLength={5000} placeholder="O que Deus falou com você hoje? Só você vê." />
+      {texto.trim() !== (feita.reflection ?? '') && <button className="btn-ghost" type="submit">Guardar reflexão</button>}
+    </form>
   );
 }
 
@@ -155,8 +142,8 @@ export function PlanoAnual({ state, agir, onLer, onBack }: { state: AppState; ag
 }
 
 const REGRAS: [string, [string, number][]][] = [
-  ['Todo dia, uma vez cada', [['Abrir o app', PONTOS.abrir], ['Missão do dia', PONTOS.missao], ['Meta de páginas do dia', PONTOS.meta], ['Leitura do plano da Bíblia', PONTOS.plano], ['Compartilhar um versículo ou conquista', PONTOS.espalhe]]],
-  ['Constância', [['Semana inteira de missões: 7 viram 14', PONTOS.semanaPerfeita], ['Cada 10 dias no plano da Bíblia', PONTOS.dezDias]]],
+  ['Todo dia, uma vez cada', [['Abrir o app', PONTOS.abrir], ['Ler, seguir o plano da Bíblia ou espalhar a Palavra', PONTOS.missao], ['Meta de páginas do dia', PONTOS.meta], ['Leitura do plano da Bíblia', PONTOS.plano], ['Compartilhar um versículo ou conquista', PONTOS.espalhe]]],
+  ['Constância', [['Os sete dias da semana: 7 viram 14', PONTOS.semanaPerfeita], ['Cada 10 dias no plano da Bíblia', PONTOS.dezDias]]],
   ['Conclusões', [['Curso concluído', PONTOS.curso], ['Livro terminado', PONTOS.livro], ['Objetivo alcançado, uma vez por mês', PONTOS.objetivo], ['Livro da Bíblia no plano, por capítulo', PONTOS.capitulo]]],
   ['Juntos', [['Compartilhar o perfil da igreja, uma vez por mês', PONTOS.perfilIgreja], ['Compartilhar o perfil do Mergulhando, uma vez por mês', PONTOS.perfilApp], ['Meta da turma na semana', PONTOS.turma], ['Cada pessoa que entrar pela sua indicação', PONTOS.indicacao]]],
 ];
@@ -178,7 +165,7 @@ function Perfis({ perfis, agir }: { perfis: AppState['profiles']; agir: Agir }) 
   );
 }
 
-export function Missions({ state, agir, onMission, onBack }: { onBack: () => void; state: AppState; agir: Agir; onMission: () => void }) {
+export function Missions({ state, agir, onBack }: { onBack: () => void; state: AppState; agir: Agir }) {
   const hoje = hojeIso();
   const nivel = nivelDe(state.points);
   const seq = sequencia(state.missions.map((m) => m.date), hoje);
@@ -210,7 +197,8 @@ export function Missions({ state, agir, onMission, onBack }: { onBack: () => voi
           <div><dt>Pontos</dt><dd>{state.points.toLocaleString('pt-BR')}</dd></div>
         </dl>
       </section>
-      <MissaoDeHoje state={state} agir={agir} onMission={onMission} comReflexao />
+      <Garrafa state={state} agir={agir} />
+      <Reflexao state={state} agir={agir} />
 
       {ultima && (
         <p className="ultima">
@@ -221,7 +209,7 @@ export function Missions({ state, agir, onMission, onBack }: { onBack: () => voi
       {state.profiles.length > 0 && <Perfis perfis={state.profiles} agir={agir} />}
       {reflexoes.length > 0 && (
         <details className="convite reflexoes"><summary>Minhas reflexões</summary>
-          <ul className="trechos">{reflexoes.map((m) => { const v = versoDoDia(m.date); return <li key={m.date}><div><strong>{formatarDia(m.date, { day: 'numeric', month: 'long' })} · {v.reference}</strong>{m.reflection}</div></li>; })}</ul>
+          <ul className="trechos">{reflexoes.map((m) => <li key={m.date}><div><strong>{formatarDia(m.date, { day: 'numeric', month: 'long' })}{m.date <= FIM_DA_MISSAO_DO_VERSICULO && ` · ${versoDoDia(m.date).reference}`}</strong>{m.reflection}</div></li>)}</ul>
         </details>
       )}
 
@@ -238,6 +226,7 @@ export function Missions({ state, agir, onMission, onBack }: { onBack: () => voi
         <div className="semana inteira">
           <p>Semana <span className="num">{naSemana.filter((d) => feitos.has(d)).length}/7</span></p>
           <ol aria-hidden="true">{naSemana.map((d, i) => <li key={d} className={feitos.has(d) ? 'feito' : d === hoje ? 'hoje' : ''}>{'STQQSSD'[i]}</li>)}</ol>
+          <small className="o-que-conta">Conta o dia em que você lê, segue o plano da Bíblia ou espalha a Palavra.</small>
         </div>
         {state.yearGoal && (
           <div className="semana inteira">

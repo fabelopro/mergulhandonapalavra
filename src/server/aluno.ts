@@ -153,6 +153,26 @@ export async function estadoDoAluno(u: Usuario): Promise<AppState> {
   };
 }
 
+/**
+ * O dia conta (sequência, semana, turma) quando a pessoa lê, segue o plano da
+ * Bíblia ou espalha a Palavra. Só abrir o app não conta. Uma vez por dia.
+ */
+async function contarDia(u: Usuario) {
+  const hoje = hojeIso();
+  const segunda = inicioDaSemana(hoje);
+  await db.gravar('INSERT IGNORE INTO daily_missions (tenant_id, mission_date) VALUES (?, ?)', [u.tenant, hoje]);
+  const novo = await transacao(async (tx) => {
+    const missao = (await tx.uma('SELECT id FROM daily_missions WHERE tenant_id = ? AND mission_date = ?', [u.tenant, hoje]))!;
+    const feita = await tx.gravar('INSERT IGNORE INTO mission_completions (tenant_id, user_id, mission_id) VALUES (?, ?, ?)', [u.tenant, u.id, missao.id]);
+    if (!feita.afetadas) return false;
+    await creditar(tx, u, 'daily_mission', PONTOS.missao, 'mission', hoje);
+    const semana = (await tx.uma('SELECT COUNT(*) AS total FROM mission_completions c JOIN daily_missions m ON m.id = c.mission_id WHERE c.user_id = ? AND m.mission_date BETWEEN ? AND ?', [u.id, segunda, somarDias(segunda, 6)]))!;
+    if (semana.total >= 7) await creditar(tx, u, 'perfect_week', PONTOS.semanaPerfeita, 'week', segunda);
+    return true;
+  });
+  if (novo) await conferirTurmas(u, segunda);
+}
+
 /** Quando a turma bate a meta da semana, quem fez ao menos uma missão ganha. Uma vez por semana, mesmo em vários clubes. */
 async function conferirTurmas(u: Usuario, segunda: string) {
   const turmas = await db.linhas(
@@ -268,17 +288,19 @@ export const acoesDoAluno: Record<string, (dados: Dados, u: Usuario) => Promise<
   async leituraRegistrar(dados, u) {
     const pagina = inteiro(dados, 'pagina', 'Página onde parou', { max: 20_000 });
     const minutos = inteiroOuNulo(dados, 'minutos', 'Minutos', { max: 1440 }) ?? 0;
-    await transacao(async (tx) => {
+    const leu = await transacao(async (tx) => {
       const livro = await livroDaPessoa(tx, u, dados, true);
       const alvo = Math.min(pagina, livro.total_pages ?? pagina);
-      if (alvo === livro.current_page && !minutos) return;
+      if (alvo === livro.current_page && !minutos) return false;
       const fim = livro.total_pages && alvo >= livro.total_pages;
       await tx.gravar('INSERT INTO reading_logs (tenant_id, user_id, user_book_id, page_from, page_to, pages_read, minutes, logged_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [u.tenant, u.id, livro.id, livro.current_page, alvo, Math.max(0, alvo - livro.current_page), minutos || null, hojeIso()]);
       await tx.gravar(
         `UPDATE user_books SET current_page = ?, status = ?, started_at = COALESCE(started_at, UTC_TIMESTAMP()), finished_at = ${fim ? 'COALESCE(finished_at, UTC_TIMESTAMP())' : 'NULL'} WHERE id = ?`,
         [alvo, fim ? 'concluido' : livro.status === 'pausado' ? 'pausado' : 'em_jornada', livro.id],
       );
+      return alvo > livro.current_page || minutos > 0;
     });
+    if (leu) await contarDia(u);
   },
 
   async livroStatus(dados, u) {
@@ -291,27 +313,11 @@ export const acoesDoAluno: Record<string, (dados: Dados, u: Usuario) => Promise<
     await db.gravar('INSERT INTO book_notes (tenant_id, user_book_id, user_id, page, body) VALUES (?, ?, ?, ?, ?)', [u.tenant, livro.id, u.id, livro.current_page, texto(dados, 'texto', 'Anotação', { max: 5000 })]);
   },
 
-  async missaoConcluir(_dados, u) {
-    const hoje = hojeIso();
-    const segunda = inicioDaSemana(hoje);
-    const verso = versoDoDia(hoje);
-    await db.gravar('INSERT IGNORE INTO daily_missions (tenant_id, mission_date, reference_label, book_code, chapter, verse_start, verse_end) VALUES (?, ?, ?, ?, ?, ?, ?)', [u.tenant, hoje, verso.reference, verso.livro, verso.capitulo, verso.versiculo, verso.versiculo]);
-    await transacao(async (tx) => {
-      const missao = (await tx.uma('SELECT id FROM daily_missions WHERE tenant_id = ? AND mission_date = ?', [u.tenant, hoje]))!;
-      const feita = await tx.gravar('INSERT IGNORE INTO mission_completions (tenant_id, user_id, mission_id) VALUES (?, ?, ?)', [u.tenant, u.id, missao.id]);
-      if (!feita.afetadas) return;
-      await creditar(tx, u, 'daily_mission', PONTOS.missao, 'mission', hoje);
-      const semana = (await tx.uma('SELECT COUNT(*) AS total FROM mission_completions c JOIN daily_missions m ON m.id = c.mission_id WHERE c.user_id = ? AND m.mission_date BETWEEN ? AND ?', [u.id, segunda, somarDias(segunda, 6)]))!;
-      if (semana.total >= 7) await creditar(tx, u, 'perfect_week', PONTOS.semanaPerfeita, 'week', segunda);
-    });
-    await conferirTurmas(u, segunda);
-  },
-
   /** Só a própria pessoa vê. */
   async missaoReflexao(dados, u) {
     const dia = texto(dados, 'dia', 'Dia', { max: 10 });
     const feita = await db.uma('SELECT c.id FROM mission_completions c JOIN daily_missions m ON m.id = c.mission_id WHERE c.user_id = ? AND m.mission_date = ?', [u.id, dia]);
-    if (!feita) throw new Erro('Faça a missão antes de escrever.');
+    if (!feita) throw new Erro('Leia, siga o plano ou espalhe a Palavra antes de escrever.');
     await db.gravar('UPDATE mission_completions SET reflection = ? WHERE id = ?', [texto(dados, 'texto', 'Reflexão', { max: 5000, obrigatorio: false }) || null, feita.id]);
   },
 
@@ -335,6 +341,7 @@ export const acoesDoAluno: Record<string, (dados: Dados, u: Usuario) => Promise<
       await tx.gravar('INSERT IGNORE INTO verse_shares (tenant_id, user_id, shared_on, book_code, chapter, verse) VALUES (?, ?, ?, ?, ?, ?)', [u.tenant, u.id, hoje, v.codigo, v.capitulo, v.versiculo]);
       await creditar(tx, u, 'daily_mission', PONTOS.espalhe, 'share', hoje);
     });
+    await contarDia(u);
   },
 
   async celebrado(dados, u) {
@@ -362,6 +369,7 @@ export const acoesDoAluno: Record<string, (dados: Dados, u: Usuario) => Promise<
         // Pontos por dia em que leu, não por dia marcado: recuperar dez de uma vez vale uma vez.
         await creditar(tx, u, 'daily_mission', PONTOS.plano, 'plan', hojeIso());
       });
+      await contarDia(u);
     }
   },
 

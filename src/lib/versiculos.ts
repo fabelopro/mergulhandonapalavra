@@ -1,4 +1,4 @@
-// Versículos da missão diária, texto da Bíblia Livre (CC BY 3.0 BR). A lista gira por dia.
+// Versículos da garrafa (missão "Espalhe a Palavra"), texto da Bíblia Livre (CC BY 3.0 BR). A lista gira por dia.
 // Só entram versículos que exaltam a Palavra de Deus e a sua sabedoria.
 export interface VersoDoDia { livro: string; capitulo: number; versiculo: number; reference: string; text: string; /** trecho grifado, igual ao que está em text */ destaque?: string }
 
@@ -287,6 +287,9 @@ const ANTERIORES: VersoDoDia[] = [
     "text": "E o SENHOR é o que vai diante de ti; ele será contigo, não te deixará, nem te desamparará; não temas, nem te intimides."
   }
 ];
+
+/** Até este dia ler o versículo era a missão diária; as reflexões antigas citam o do dia. */
+export const FIM_DA_MISSAO_DO_VERSICULO = '2026-12-28';
 
 const numero = (dia: string) => Math.floor(Date.parse(dia) / 86_400_000);
 

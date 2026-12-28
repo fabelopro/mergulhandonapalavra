@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import '../styles/app.css';
 import { BookCover, Helmet, Icone, MESTRE } from './brand';
 import { BoasVindas } from './BoasVindas';
@@ -10,7 +10,9 @@ import { EventosTab, vagas } from './Eventos';
 import { ritmoDoPrazo } from '../lib/ritmo';
 import { diaCurto, paginas } from './Prazo';
 import { BookDetail, BookForm, Library, metaDeHoje, ritmoDe, Sessions, type Agir } from './Livros';
-import { MissaoDeHoje, Missions, PlanoAnual, PlanoNoInicio } from './Missoes';
+import { Garrafa } from './Garrafa';
+import { Inspiracao } from './Inspiracao';
+import { Missions, PlanoAnual, PlanoNoInicio } from './Missoes';
 import { Profile } from './Perfil';
 import { aplicarLocal, loadState, saveState, SESSION_KEY } from '../lib/store';
 import { nivelDe, sequencia } from '../lib/pontos';
@@ -54,7 +56,6 @@ export default function AppShell({ modo, convite, indicacao, correio = false }: 
   const [view, setView] = useState<View>({ kind: 'tab', tab: 'inicio' });
   const [festa, setFesta] = useState<Festa | null>(null);
   const [aviso, setAviso] = useState('');
-  const missaoFeita = useRef(false);
   const demo = modo === 'demo';
 
   const abrir = async () => {
@@ -101,12 +102,11 @@ export default function AppShell({ modo, convite, indicacao, correio = false }: 
     return () => clearTimeout(relogio);
   }, [aviso]);
 
-  // Conquistas novas viram uma festa só, junto com a missão recém-feita.
+  // Conquistas novas viram uma festa só.
   useEffect(() => {
     if (!state?.welcomed || festa) return;
-    const nova = montarFesta(state.celebrate, missaoFeita.current && state.missions.some((m) => m.date === hojeIso()));
+    const nova = montarFesta(state.celebrate);
     if (!nova) return;
-    missaoFeita.current = false;
     setFesta(nova);
   }, [state, festa]);
 
@@ -159,11 +159,6 @@ export default function AppShell({ modo, convite, indicacao, correio = false }: 
   const missoes = () => { setView({ kind: 'missoes' }); window.scrollTo(0, 0); };
   const abrirItem: Abrir = (tipo, id) => { setView(tipo === 'curso' ? { kind: 'course', id } : { kind: 'tab', tab: 'eventos', evento: id }); window.scrollTo(0, 0); };
 
-  const completeMission = async () => {
-    if (state.missions.some((m) => m.date === hojeIso())) return;
-    missaoFeita.current = true;
-    if (!(await agir('missaoConcluir'))) missaoFeita.current = false;
-  };
 
   return (
     <div className={`app-wrap${['find-book', 'add-book', 'edit-book', 'messages'].includes(view.kind) ? '' : ' amplo'}`}>
@@ -182,7 +177,6 @@ export default function AppShell({ modo, convite, indicacao, correio = false }: 
           onLer={ler}
           onPlano={() => { setView({ kind: 'plano' }); window.scrollTo(0, 0); }}
           onLibrary={() => go('biblioteca')}
-          onMission={completeMission}
         />
       )}
       {view.kind === 'tab' && view.tab === 'biblia' && <Biblia state={state} agir={agir} destino={view.destino} />}
@@ -191,7 +185,7 @@ export default function AppShell({ modo, convite, indicacao, correio = false }: 
       )}
       {view.kind === 'tab' && view.tab === 'clube' && <ClubTab state={state} agir={agir} onClub={(id) => setView({ kind: 'club', id })} />}
       {view.kind === 'tab' && view.tab === 'eventos' && <EventosTab state={state} agir={agir} abrir={view.evento} onCourse={(id) => setView({ kind: 'course', id })} />}
-      {view.kind === 'missoes' && <Missions onBack={() => go('inicio')} state={state} agir={agir} onMission={completeMission} />}
+      {view.kind === 'missoes' && <Missions onBack={() => go('inicio')} state={state} agir={agir} />}
       {view.kind === 'plano' && <PlanoAnual state={state} agir={agir} onLer={ler} onBack={() => go('inicio')} />}
       {view.kind === 'book' && <BookDetail key={view.id} state={state} bookId={view.id} agir={agir} onBack={() => go('biblioteca')} onEdit={() => setView({ kind: 'edit-book', id: view.id })} />}
       {view.kind === 'find-book' && <AcharLivro state={state} camera={view.camera} onEscolher={(inicial) => setView({ kind: 'add-book', inicial })} onBook={(id) => setView({ kind: 'book', id })} onBack={() => go('biblioteca')} />}
@@ -281,7 +275,6 @@ function Home({
   onLer,
   onPlano,
   onLibrary,
-  onMission,
 }: {
   state: AppState;
   agir: Agir;
@@ -295,7 +288,6 @@ function Home({
   onLer: (d: Destino) => void;
   onPlano: () => void;
   onLibrary: () => void;
-  onMission: () => void;
 }) {
   const current = state.books.find((b) => b.status === 'Em jornada');
   const espera = state.books.filter((b) => b.status === 'Na fila' || b.status === 'Pausado').slice(0, 3);
@@ -366,7 +358,8 @@ function Home({
 
       {!soBiblia && plano}
 
-      <MissaoDeHoje state={state} agir={agir} onMission={onMission} />
+      <Inspiracao onLer={onLer} />
+      <Garrafa state={state} agir={agir} />
 
       <ClubesNoInicio state={state} agir={agir} onAbrir={onClub} />
     </div>

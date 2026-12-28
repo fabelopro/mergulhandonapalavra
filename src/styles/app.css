@@ -491,9 +491,10 @@ h1.screen { font-size: 34px; letter-spacing: -0.01em; }
 .palavra blockquote.longo { font-size: 28px; line-height: 1.3; }
 .palavra mark { padding: 0 0.08em; margin: 0 -0.08em; border-radius: 3px; background: linear-gradient(var(--grifo), var(--grifo)) 0 88% / 100% 42% no-repeat; color: inherit; -webkit-box-decoration-break: slice; box-decoration-break: slice; animation: grifa 1s 0.35s cubic-bezier(0.3, 0.7, 0.2, 1) both; }
 @keyframes grifa { from { background-size: 0 42%; } }
-.palavra .linha { margin-top: 20px; }
-.palavra cite { font-style: normal; font-weight: 700; font-size: 17px; color: var(--text); }
-h1.screen + .palavra { margin-top: 10px; }
+.palavra .linha { margin-top: 12px; }
+.palavra-ref { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--text); font-weight: 700; font-size: 17px; }
+.palavra .linha .btn-subtle { display: inline-flex; align-items: center; gap: 7px; }
+.o-que-conta { display: block; margin-top: 10px; color: var(--muted); font-size: 14px; line-height: 1.45; }
 .btn-ouro { flex: none; min-height: 48px; padding: 0 20px; border: 0; border-radius: 999px; background: var(--gold); color: var(--gold-ink); font-size: 16px; font-weight: 700; }
 .btn-ouro b { margin-left: 6px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .done-tag { display: inline-flex; align-items: center; gap: 5px; color: var(--success); font-weight: 700; font-size: 14px; }
@@ -687,9 +688,6 @@ a.btn-ghost { text-decoration: none; }
 
 /* Missões */
 .selo { flex: none; display: grid; place-items: center; width: 50px; height: 50px; border-radius: 50%; background: radial-gradient(circle at 35% 28%, var(--aro-luz), var(--gold) 45%, var(--aro)); color: var(--gold-ink); box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.28), 0 6px 16px rgba(154, 108, 20, 0.34); }
-.garrafa-trancada { display: flex; align-items: center; gap: 14px; margin: 22px 0 0; color: var(--muted); font-size: 15px; line-height: 1.45; }
-.garrafa-trancada b { color: var(--text); }
-.garrafa-foto { flex: none; width: 52px; height: 52px; border-radius: 50%; background: url('/marca/garrafa.webp') 50% 58% / 175%; filter: saturate(0.5) brightness(0.75); }
 .garrafa { position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 16px; width: 100%; min-height: 372px; margin-top: 24px; padding: 22px; border: 0; border-radius: 26px; background: #030a1c; color: #fff; text-align: left; }
 .garrafa:not(.realizada)::before { content: ''; position: absolute; z-index: -1; inset: 0 0 auto; height: 226px; background: url('/marca/garrafa.webp') 50% 45% / cover; -webkit-mask-image: linear-gradient(#000 78%, transparent); mask-image: linear-gradient(#000 78%, transparent); animation: respira 4.5s ease-in-out infinite; }
 .garrafa-texto { flex: 1; min-width: 0; }
@@ -1135,9 +1133,9 @@ a.btn-ghost { text-decoration: none; }
   .inicio .palavra { margin: 84px 0 0; }
   .inicio .palavra blockquote { font-size: 58px; line-height: 1.14; letter-spacing: -0.024em; }
   .inicio .palavra blockquote.longo { font-size: 44px; line-height: 1.2; }
-  .inicio .palavra .linha { justify-content: flex-start; gap: 28px; margin-top: 28px; }
-  .inicio .palavra cite { font-size: 20px; }
-  .inicio .palavra :is(.garrafa, .garrafa-trancada) { margin-top: 40px; }
+  .inicio .palavra .linha { justify-content: flex-start; gap: 28px; margin-top: 18px; }
+  .palavra-ref { font-size: 20px; }
+  .inicio .garrafa { margin-top: 44px; }
   .garrafa:not(.realizada) { flex-direction: row; align-items: center; justify-content: flex-start; min-height: 232px; padding: 34px 38px; gap: 32px; }
   .garrafa:not(.realizada)::before { inset: 0 0 0 auto; width: 50%; height: auto; background-position: 50% 45%; background-size: auto 118%; background-repeat: no-repeat; -webkit-mask-image: radial-gradient(closest-side, #000 45%, transparent); mask-image: radial-gradient(closest-side, #000 45%, transparent); }
   .garrafa:not(.realizada) .garrafa-texto { max-width: 21em; }
@@ -1234,8 +1232,6 @@ a.btn-ghost { text-decoration: none; }
   /* Missões, plano e perfil */
   .jogo { padding: 34px 34px 26px; }
   .jogo-nivel b { font-size: 52px; }
-  .palavra blockquote { font-size: 32px; }
-  .palavra blockquote.longo { font-size: 26px; }
   .duas .objetivos { margin-top: 10px; }
   .objetivos-meus + .objetivos { margin-top: 40px !important; }
   .medalhas ul { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }

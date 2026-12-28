@@ -56,9 +56,8 @@ export function aplicarLocal(s: AppState, acao: string, d: Dados): { estado: App
   const livro = (muda: (b: AppState['books'][number]) => Partial<AppState['books'][number]>) => ({ ...s, books: s.books.map((b) => (b.id === d.livro ? { ...b, ...muda(b) } : b)) });
   const ok = (estado: AppState, resultado: unknown = null) => ({ estado, resultado });
   const hoje = hojeIso();
+  const contarDia = (e: AppState): AppState => (e.missions.some((m) => m.date === hoje) ? e : { ...e, points: e.points + PONTOS.missao, missions: [...e.missions, { date: hoje, done: true }] });
   switch (acao) {
-    case 'missaoConcluir':
-      return ok(s.missions.some((m) => m.date === hoje) ? s : { ...s, points: s.points + PONTOS.missao, missions: [...s.missions, { date: hoje, done: true }] });
     case 'livroAdicionar': {
       const id = `livro-${Date.now()}`;
       return ok({ ...s, books: [{ id, title: d.titulo, author: d.autor, isbn: d.isbn, totalPages: d.paginas, currentPage: d.status === 'Concluído' ? d.paginas : (d.pagina ?? 0), status: d.status, rating: null, startedAt: d.status === 'Na fila' ? null : hoje, notes: [], cover: null, finishedAt: d.status === 'Concluído' ? hoje : null, finishBy: d.prazo ?? null, readToday: 0 }, ...s.books] }, { novo: id });
@@ -67,7 +66,7 @@ export function aplicarLocal(s: AppState, acao: string, d: Dados): { estado: App
       const atual = s.books.find((b) => b.id === d.livro)!;
       const alvo = Math.min(d.pagina, atual.totalPages);
       const status: BookStatus = alvo >= atual.totalPages ? 'Concluído' : atual.status === 'Pausado' ? 'Pausado' : 'Em jornada';
-      return ok({ ...livro(() => ({ currentPage: alvo, status, finishedAt: status === 'Concluído' ? hoje : null })), sessions: [{ date: hoje, book: atual.title, pages: Math.max(0, alvo - atual.currentPage), minutes: d.minutos || 0 }, ...s.sessions], goal: { ...s.goal, todayPages: s.goal.todayPages + Math.max(0, alvo - atual.currentPage), todayMinutes: s.goal.todayMinutes + (d.minutos || 0) } });
+      return ok(contarDia({ ...livro(() => ({ currentPage: alvo, status, finishedAt: status === 'Concluído' ? hoje : null })), sessions: [{ date: hoje, book: atual.title, pages: Math.max(0, alvo - atual.currentPage), minutes: d.minutos || 0 }, ...s.sessions], goal: { ...s.goal, todayPages: s.goal.todayPages + Math.max(0, alvo - atual.currentPage), todayMinutes: s.goal.todayMinutes + (d.minutos || 0) } }));
     }
     case 'livroEditar': return ok(livro(() => ({ title: d.titulo, author: d.autor, isbn: d.isbn, totalPages: d.paginas })));
     case 'livroExcluir': return ok({ ...s, books: s.books.filter((b) => b.id !== d.livro) });
@@ -80,9 +79,9 @@ export function aplicarLocal(s: AppState, acao: string, d: Dados): { estado: App
     case 'livroAvaliar': return ok(livro(() => ({ rating: d.nota })));
     case 'metaAnoSalvar': return ok({ ...s, yearGoal: d.livros });
     case 'planoComecar': return ok({ ...s, plan: { start: d.inicio, done: [] } });
-    case 'planoMarcar': return ok({ ...s, plan: { ...s.plan, done: d.lido === false ? s.plan.done.filter((n) => n !== d.dia) : [...s.plan.done, d.dia] } });
+    case 'planoMarcar': return ok(d.lido === false ? { ...s, plan: { ...s.plan, done: s.plan.done.filter((n) => n !== d.dia) } } : contarDia({ ...s, plan: { ...s.plan, done: [...s.plan.done, d.dia] } }));
     case 'missaoReflexao': return ok({ ...s, missions: s.missions.map((m) => (m.date === d.dia ? { ...m, reflection: d.texto || null } : m)) });
-    case 'versiculoCompartilhar': return ok(s.shares.includes(hoje) ? s : { ...s, points: s.points + PONTOS.espalhe, shares: [...s.shares, hoje] });
+    case 'versiculoCompartilhar': return ok(s.shares.includes(hoje) ? s : contarDia({ ...s, points: s.points + PONTOS.espalhe, shares: [...s.shares, hoje] }));
     case 'celebrado': return ok({ ...s, celebrate: [] });
     case 'versiculoDestacar':
     case 'versiculoAnotar': {
