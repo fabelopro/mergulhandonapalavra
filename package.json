@@ -24,7 +24,7 @@
     "check": "astro check",
     "dev": "astro dev",
     "preview": "astro preview",
-    "start": "node ./dist/server/entry.mjs"
+    "start": "HOST=0.0.0.0 PORT=${PORT:-3000} node ./dist/server/entry.mjs"
   },
   "type": "module",
   "version": "0.1.1"

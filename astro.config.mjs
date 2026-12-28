@@ -15,6 +15,6 @@ export default defineConfig({
   integrations: [react()],
   server: {
     host: true,
-    port: 4321,
+    port: 3000,
   },
 });
