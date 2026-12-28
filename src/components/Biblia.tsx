@@ -25,6 +25,16 @@ const consultar = async (busca: string) => {
 };
 
 export const referencia = (v: VerseRef) => `${nomeDoLivro(v.book)} ${v.chapter}:${v.verse}`;
+/** "João 3:16-18" ou "João 3:16,18" para um trecho do mesmo capítulo. */
+function referenciaDoTrecho(book: string, chapter: number, versos: number[]) {
+  const partes: string[] = [];
+  for (let i = 0; i < versos.length; i += 1) {
+    const de = versos[i];
+    while (versos[i + 1] === versos[i] + 1) i += 1;
+    partes.push(de === versos[i] ? `${de}` : `${de}-${versos[i]}`);
+  }
+  return `${nomeDoLivro(book)} ${chapter}:${partes.join(',')}`;
+}
 const simples = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, '');
 
 /** Entende "João 3:16", "jo 3.16", "1 co 13" e "sl 23". */
@@ -47,12 +57,15 @@ export function Biblia({ state, agir, destino }: { state: AppState; agir: Agir; 
   const [falhou, setFalhou] = useState(false);
   const [modo, setModo] = useState<'ler' | 'buscar' | 'marcas'>('ler');
   const [aberto, setAberto] = useState<VerseHit | null>(null);
+  const [marcados, setMarcados] = useState<number[]>([]);
+  const [partilhando, setPartilhando] = useState(false);
   const idx = BOOKS.findIndex((b) => b.id === lugar.book);
   const livro = BOOKS[idx];
 
   useEffect(() => {
     let atual = true;
     setVersos(null);
+    setMarcados([]);
     setFalhou(false);
     abrirLivro(lugar.book).then((c) => {
       if (!atual) return;
@@ -72,6 +85,21 @@ export function Biblia({ state, agir, destino }: { state: AppState; agir: Agir; 
   const anterior = lugar.chapter > 1 ? () => ir({ book: livro.id, chapter: lugar.chapter - 1 }) : idx > 0 ? () => ir({ book: BOOKS[idx - 1].id, chapter: BOOKS[idx - 1].chapters }) : null;
   const proximo = lugar.chapter < livro.chapters ? () => ir({ book: livro.id, chapter: lugar.chapter + 1 }) : idx < BOOKS.length - 1 ? () => ir({ book: BOOKS[idx + 1].id, chapter: 1 }) : null;
   const marcaDe = (v: VerseRef) => state.marks.find((m) => m.book === v.book && m.chapter === v.chapter && m.verse === v.verse);
+
+  const alternar = (n: number) => setMarcados((x) => (x.includes(n) ? x.filter((i) => i !== n) : [...x, n].sort((a, b) => a - b)));
+  // Arrastar o mouse sobre o texto também marca os versículos por onde passou.
+  const marcarArrasto = () => {
+    const s = getSelection();
+    if (!s?.toString().trim() || !versos) return;
+    const novos = versos.map((_, i) => i + 1).filter((n) => { const p = document.getElementById(`v${n}`); return p && s.containsNode(p, true); });
+    if (!novos.length) return;
+    setMarcados((x) => [...new Set([...x, ...novos])].sort((a, b) => a - b));
+    setTimeout(() => s.removeAllRanges());
+  };
+  const trecho = versos ? marcados.map((n) => versos[n - 1]).join(' ') : '';
+  const nomeDoTrechoMarcado = marcados.length ? referenciaDoTrecho(livro.id, lugar.chapter, marcados) : '';
+  const corComum = marcados.length ? marcaDe({ book: livro.id, chapter: lugar.chapter, verse: marcados[0] })?.color ?? null : null;
+  const todosIguais = marcados.every((n) => (marcaDe({ book: livro.id, chapter: lugar.chapter, verse: n })?.color ?? null) === corComum);
 
   if (modo === 'buscar') return <Busca aoVoltar={() => setModo('ler')} ir={ir} />;
   if (modo === 'marcas') return <Marcas state={state} aoVoltar={() => setModo('ler')} ir={ir} />;
@@ -95,13 +123,13 @@ export function Biblia({ state, agir, destino }: { state: AppState; agir: Agir; 
           {['ARA', 'NVI', 'ARC', 'NAA'].map((t) => <option key={t} disabled>{t} · em licenciamento</option>)}
         </select>
       </div>
-      <article className="verses" aria-busy={!versos && !falhou}>
+      <article className="verses" aria-busy={!versos && !falhou} onMouseUp={marcarArrasto}>
         {falhou && <p className="muted">Não deu certo abrir este capítulo. Confira sua internet.</p>}
         {versos?.map((texto, i) => {
           const v = { book: livro.id, chapter: lugar.chapter, verse: i + 1 };
           const marca = marcaDe(v);
           return (
-            <p key={i} id={`v${i + 1}`} role="button" tabIndex={0} className={`${marca?.color ? `cor-${marca.color}` : ''}${lugar.verse === i + 1 ? ' alvo' : ''}`} onClick={() => { if (!getSelection()?.toString()) setAberto({ ...v, text: texto }); }} onKeyDown={(e) => { if (e.key === 'Enter') setAberto({ ...v, text: texto }); }}>
+            <p key={i} id={`v${i + 1}`} role="button" tabIndex={0} aria-pressed={marcados.includes(i + 1)} className={`${marcados.includes(i + 1) ? 'marcado ' : ''}${marca?.color ? `cor-${marca.color}` : ''}${lugar.verse === i + 1 ? ' alvo' : ''}`} onClick={() => { if (!getSelection()?.toString()) alternar(v.verse); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); alternar(v.verse); } }}>
               <sup>{i + 1}</sup><span>{texto}</span>{marca?.note && <em aria-label="Tem anotação"><Icone nome="marcador" tamanho={15} /></em>}
             </p>
           );
@@ -112,27 +140,39 @@ export function Biblia({ state, agir, destino }: { state: AppState; agir: Agir; 
         <button className="btn-ghost" disabled={!proximo} onClick={() => proximo?.()}>Próximo <Icone nome="avanca" tamanho={18} /></button>
       </div>
       <p className="muted creditos">Bíblia Livre, © 2018 Diego Santos, Mario Sérgio e Marco Teles. CC BY 3.0 BR. Palavras do original: STEPBible.org, CC BY 4.0.</p>
-      {aberto && <Versiculo v={aberto} marca={marcaDe(aberto)} agir={agir} ir={(d) => { setAberto(null); ir(d); }} aoFechar={() => setAberto(null)} />}
+      {marcados.length > 0 && !aberto && !partilhando && (
+        <div className="barra-versos" role="toolbar" aria-label={nomeDoTrechoMarcado}>
+          <div className="linha"><strong>{nomeDoTrechoMarcado}</strong><button type="button" className="icone" aria-label="Desmarcar" onClick={() => setMarcados([])}><Icone nome="fecha" tamanho={20} /></button></div>
+          <div className="linha">
+            <Tintas atual={todosIguais ? corComum : null} escolher={async (cor) => { if (await agir('versiculoDestacar', { livro: livro.id, capitulo: lugar.chapter, versiculo: marcados[0], versiculos: marcados, cor })) setMarcados([]); }} />
+            {marcados.length === 1 && <button type="button" className="icone" aria-label="Anotar e ver o original" onClick={() => setAberto({ book: livro.id, chapter: lugar.chapter, verse: marcados[0], text: trecho })}><Icone nome="marcador" /></button>}
+            <button type="button" className="btn-ouro" onClick={() => setPartilhando(true)}>Compartilhar</button>
+          </div>
+        </div>
+      )}
+      {partilhando && marcados.length > 0 && <PartilharVersiculo v={{ book: livro.id, chapter: lugar.chapter, verse: marcados[0], text: trecho }} nome={nomeDoTrechoMarcado} agir={agir} aoFechar={() => { setPartilhando(false); setMarcados([]); }} />}
+      {aberto && <Versiculo v={aberto} marca={marcaDe(aberto)} agir={agir} ir={(d) => { setAberto(null); ir(d); }} aoFechar={() => { setAberto(null); setMarcados([]); }} />}
     </>
   );
 }
 
 const CORES = [['agua', 'Azul'], ['folha', 'Verde'], ['coral', 'Coral']] as const;
 
+const Tintas = ({ atual, escolher }: { atual: string | null; escolher: (cor: string | null) => void }) => (
+  <div className="tintas" role="group" aria-label="Destacar">
+    {CORES.map(([cor, nome]) => <button key={cor} type="button" className={`tinta cor-${cor}`} aria-label={nome} aria-pressed={atual === cor} onClick={() => escolher(atual === cor ? null : cor)}>{atual === cor && <Icone nome="certo" tamanho={20} />}</button>)}
+  </div>
+);
+
 function Versiculo({ v, marca, agir, ir, aoFechar }: { v: VerseHit; marca?: { color: string | null; note: string }; agir: Agir; ir: (d: Destino) => void; aoFechar: () => void }) {
-  const [parte, setParte] = useState<'inicio' | 'cartao' | 'palavras'>('inicio');
+  const [parte, setParte] = useState<'inicio' | 'palavras'>('inicio');
   const [nota, setNota] = useState(marca?.note ?? '');
   const alvo = { livro: v.book, capitulo: v.chapter, versiculo: v.verse };
-  if (parte === 'cartao') return <PartilharVersiculo v={v} agir={agir} aoFechar={aoFechar} />;
   return (
     <Gaveta key={parte} titulo={referencia(v)} aoFechar={() => (parte === 'palavras' ? setParte('inicio') : aoFechar())}>
       {parte === 'palavras' ? <Palavras v={v} ir={ir} /> : (
         <>
           <blockquote className="citado">{v.text}</blockquote>
-          <div className="tintas" role="group" aria-label="Destacar">
-            {CORES.map(([cor, nome]) => <button key={cor} type="button" className={`tinta cor-${cor}`} aria-label={nome} aria-pressed={marca?.color === cor} onClick={() => agir('versiculoDestacar', { ...alvo, cor: marca?.color === cor ? null : cor })}>{marca?.color === cor && <Icone nome="certo" tamanho={20} />}</button>)}
-            <button type="button" className="btn-ouro" onClick={() => setParte('cartao')}>Compartilhar</button>
-          </div>
           <form onSubmit={async (e) => { e.preventDefault(); if (await agir('versiculoAnotar', { ...alvo, texto: nota })) aoFechar(); }}>
             <label className="field"><span>Anotação</span><textarea rows={4} value={nota} onChange={(e) => setNota(e.target.value)} maxLength={5000} placeholder="O que este versículo diz a você?" /></label>
             {nota.trim() !== (marca?.note ?? '') && <button className="btn largo" type="submit">{nota.trim() ? 'Guardar anotação' : 'Apagar anotação'}</button>}
@@ -145,13 +185,13 @@ function Versiculo({ v, marca, agir, ir, aoFechar }: { v: VerseHit; marca?: { co
 }
 
 /** Missão "Espalhe a Palavra": qualquer saída do cartão conta, uma vez por dia. */
-export function PartilharVersiculo({ v, agir, aoFechar }: { v: VerseHit; agir: Agir; aoFechar: () => void }) {
+export function PartilharVersiculo({ v, nome = referencia(v), agir, aoFechar }: { v: VerseHit; nome?: string; agir: Agir; aoFechar: () => void }) {
   const contou = useRef(false);
   return (
     <Partilhar
       titulo="Espalhe a Palavra"
-      cartao={{ texto: v.text, rodape: referencia(v) }}
-      mensagem={`${v.text}\n${referencia(v)}`}
+      cartao={{ texto: v.text, rodape: nome }}
+      mensagem={`${v.text}\n${nome}`}
       aoPartilhar={() => { if (!contou.current) { contou.current = true; void agir('versiculoCompartilhar', { livro: v.book, capitulo: v.chapter, versiculo: v.verse }); } }}
       aoFechar={aoFechar}
     />

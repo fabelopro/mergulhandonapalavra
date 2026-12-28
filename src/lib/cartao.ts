@@ -53,12 +53,14 @@ export async function desenharCartao({ texto, destaque, rodape }: Cartao): Promi
   const alturaLivre = 830 - y;
   let corpo = 92;
   let linhas: string[] = [];
-  for (; corpo >= 38; corpo -= 2) {
+  for (; corpo >= 28; corpo -= 2) {
     ctx.font = `600 ${corpo}px ${serifa}`;
     linhas = quebrar(ctx, texto, LARGURA - margem * 2);
     if (linhas.length * corpo * 1.24 <= alturaLivre) break;
   }
   ctx.fillStyle = cor('cartao-tinta');
+  // Trecho grande demais para o cartão: a tela oferece só o texto.
+  if (corpo < 28) throw new Error('longo');
   y += corpo * 0.82;
   for (const linha of linhas) { ctx.fillText(linha, margem, y); y += corpo * 1.24; }
 

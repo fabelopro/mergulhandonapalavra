@@ -12,7 +12,7 @@ Astro 7 (SSR), React em ilhas e MySQL 8 ou MariaDB. Node 24.
 | Aluno | `/app` | Só os próprios dados |
 
 As permissões são conferidas no servidor (`src/server/painel.ts` e `src/server/aluno.ts`).
-A liderança vê progresso, nunca as anotações, as reflexões
+A liderança vê progresso, nunca os objetivos, as anotações, as reflexões
 nem as marcações na Bíblia.
 
 ## Configurar na hospedagem

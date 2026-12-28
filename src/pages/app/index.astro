@@ -3,13 +3,17 @@ import Base from '../../layouts/Base.astro';
 import AppShell from '../../components/AppShell';
 import { isDatabaseConfigured } from '../../lib/db';
 import { correioLigado } from '../../server/correio';
+import { quemIndicou } from '../../server/conta';
 
 export const prerender = false;
 
 const modo = isDatabaseConfigured() ? 'servidor' : 'demo';
+const codigo = Astro.url.searchParams.get('indicacao')?.toUpperCase().slice(0, 20) ?? '';
+const quem = codigo && isDatabaseConfigured() ? await quemIndicou(codigo).catch(() => undefined) : undefined;
+const indicacao = quem && { codigo, nome: quem.nome, igreja: quem.igreja };
 const convite = Astro.url.searchParams.get('convite')?.slice(0, 40) || undefined;
 ---
 
 <Base titulo="Mergulhando na Palavra">
-  <AppShell client:load modo={modo} convite={convite} correio={correioLigado()} />
+  <AppShell client:load modo={modo} convite={convite} indicacao={indicacao} correio={correioLigado()} />
 </Base>

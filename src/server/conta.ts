@@ -139,6 +139,24 @@ export async function confirmarEmail(token: string): Promise<boolean> {
   return true;
 }
 
+// ---- Indicação ----
+
+export async function codigoDeIndicacao(u: Usuario): Promise<string> {
+  for (let i = 0; i < 5; i += 1) {
+    const atual = await db.uma('SELECT code FROM referral_codes WHERE user_id = ?', [u.id]);
+    if (atual) return atual.code;
+    await db.gravar('INSERT IGNORE INTO referral_codes (tenant_id, user_id, code) VALUES (?, ?, ?)', [u.tenant, u.id, randomBytes(5).toString('hex').toUpperCase()]);
+  }
+  throw new Error('codigo de indicacao');
+}
+
+/** Só vale enquanto quem indicou for da liderança e estiver ativo. */
+export async function quemIndicou(codigo: string): Promise<{ id: number; nome: string; igreja: number | null } | undefined> {
+  if (!/^[0-9A-F]{10}$/.test(codigo)) return undefined;
+  const q = await db.uma("SELECT u.id, u.name, u.church_id FROM referral_codes r JOIN users u ON u.id = r.user_id WHERE r.code = ? AND r.tenant_id = ? AND u.role IN ('master','moderador') AND u.is_active = 1 AND u.deleted_at IS NULL", [codigo, TENANT]);
+  return q && { id: q.id, nome: q.name.split(' ')[0], igreja: q.church_id };
+}
+
 // ---- Clube por convite ----
 
 export async function entrarNoClube(usuario: { id: number; tenant: number }, codigo: string): Promise<void> {
@@ -188,6 +206,8 @@ export const acoesDeConta: Record<string, (dados: Dados, ctx: Contexto) => Promi
       if ((erro as { code?: string }).code === 'ER_DUP_ENTRY') throw new Erro('Este e-mail já tem cadastro. Entre ou peça um link de acesso ao seu líder.');
       throw erro;
     }
+    const quem = dados.indicacao ? await quemIndicou(String(dados.indicacao)) : undefined;
+    if (quem) await db.gravar('UPDATE users SET referred_by = ? WHERE id = ?', [quem.id, id]);
     void pedirConfirmacao({ id, tenant: TENANT }, endereco);
     await abrirSessao(cookies, { id, tenant_id: TENANT }, agente);
     return { papel: 'aluno' };

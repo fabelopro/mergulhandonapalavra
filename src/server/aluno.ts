@@ -8,8 +8,9 @@ import { versoDoDia } from '../lib/versiculos';
 import { acoesDoClube, encontro, lerJson, urlDaFoto } from './clube';
 import { conferirConquistas, creditar } from './conquistas';
 import { lerJpeg } from './imagens';
+import { acoesDeObjetivo, objetivosDaPessoa } from './objetivos';
 import { META_DA_TURMA, PONTOS, TURMA_MINIMA } from '../lib/pontos';
-import { entrarNoClube, type Usuario } from './conta';
+import { codigoDeIndicacao, entrarNoClube, type Usuario } from './conta';
 import { correioLigado } from './correio';
 import { acoesDeLembrete } from './lembretes';
 import { Erro, inteiro, inteiroOuNulo, opcao, texto, type Dados } from './http';
@@ -34,6 +35,7 @@ export const CLUBE_ABERTO = "c.status = 'open' AND ((c.is_private = 0 AND (c.chu
 export async function estadoDoAluno(u: Usuario): Promise<AppState> {
   const hoje = hojeIso();
   // Antes do resto: pode creditar pontos.
+  const objetivos = await objetivosDaPessoa(u);
   const conquistas = await conferirConquistas(u);
   const [conta, livros, notas, metas, lido, missoes, clubes, abertos, membros, cursos, aulas, mensagens, ajustes, leituras, encontros, eventos, plano, destaques, notasBiblicas, partilhas, banners, loja, semanas] = await Promise.all([
     db.uma('SELECT u.name, u.email, u.role, u.total_points, u.avatar_crop, u.email_verified_at, c.name AS igreja, c.city, UNIX_TIMESTAMP(p.updated_at) AS foto FROM users u LEFT JOIN churches c ON c.id = u.church_id LEFT JOIN user_photos p ON p.user_id = u.id WHERE u.id = ?', [u.id]),
@@ -108,7 +110,8 @@ export async function estadoDoAluno(u: Usuario): Promise<AppState> {
     events: eventos.map((v) => ({ id: String(v.id), kind: v.kind, cover: v.cover_url, title: v.title, description: v.description ?? '', start: utcParaLocal(v.starts_at), end: v.ends_at ? utcParaLocal(v.ends_at) : null, place: v.location ?? '', url: v.vou ? (v.event_url ?? '') : '', occupied: v.ocupadas, capacity: v.capacity, going: Boolean(v.vou) })),
     shares: partilhas.map((p) => p.dia),
     achievements: conquistas.lista,
-    celebrate: conquistas.celebrar,
+    celebrate: [...conquistas.celebrar, ...objetivos.celebrar],
+    goals: objetivos.lista,
     plan: { start: inicioDoPlano, done: inicioDoPlano ? plano.filter((p) => p.plan_year === Number(inicioDoPlano.slice(0, 4))).map((p) => p.day_number) : [] },
     marks: [...marcas.values()],
     yearGoal: ajuste('metaAno') ?? null,
@@ -197,6 +200,7 @@ const dataDoPlano = (dados: Dados) => {
 export const acoesDoAluno: Record<string, (dados: Dados, u: Usuario) => Promise<unknown>> = {
   ...acoesDoClube,
   ...acoesDeLembrete,
+  ...acoesDeObjetivo,
 
   async livroAdicionar(dados, u) {
     const paginas = inteiro(dados, 'paginas', 'Total de páginas', { min: 1, max: 20_000 });
@@ -289,6 +293,8 @@ export const acoesDoAluno: Record<string, (dados: Dados, u: Usuario) => Promise<
 
   async celebrado(dados, u) {
     const ids = (Array.isArray(dados.ids) ? dados.ids : []).map(Number).filter(Number.isSafeInteger).slice(0, 50);
+    const metas = (Array.isArray(dados.ids) ? dados.ids : []).map((i) => Number(/^g(\d{1,15})$/.exec(String(i))?.[1])).filter(Number.isSafeInteger).slice(0, 50);
+    if (metas.length) await db.gravar('UPDATE goals SET celebrated_at = UTC_TIMESTAMP() WHERE user_id = ? AND done_at IS NOT NULL AND id IN (?)', [u.id, metas]);
     if (ids.length) await db.gravar('UPDATE user_achievements SET celebrated_at = UTC_TIMESTAMP() WHERE user_id = ? AND id IN (?)', [u.id, ids]);
   },
 
@@ -315,11 +321,14 @@ export const acoesDoAluno: Record<string, (dados: Dados, u: Usuario) => Promise<
 
   async versiculoDestacar(dados, u) {
     const v = await lerVersiculo(dados);
+    // Vários de uma vez, quando a pessoa marca um trecho.
+    const lista = Array.isArray(dados.versiculos) ? [...new Set(dados.versiculos.slice(0, 176))].map((n) => inteiro({ n }, 'n', 'Versículo', { min: 1, max: 176 })) : [v.versiculo];
+    if (!lista.length) return;
     const cor = dados.cor === null ? null : opcao(dados, 'cor', 'Cor', ['agua', 'folha', 'coral'] as const);
     await transacao(async (tx) => {
       await tx.uma('SELECT id FROM users WHERE id = ? FOR UPDATE', [u.id]);
-      await tx.gravar('DELETE FROM bible_highlights WHERE user_id = ? AND book_id = ? AND chapter = ? AND verse_start = ?', [u.id, v.livro, v.capitulo, v.versiculo]);
-      if (cor) await tx.gravar('INSERT INTO bible_highlights (tenant_id, user_id, version_id, book_id, chapter, verse_start, verse_end, color_token) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [u.tenant, u.id, v.versao, v.livro, v.capitulo, v.versiculo, v.versiculo, cor]);
+      await tx.gravar('DELETE FROM bible_highlights WHERE user_id = ? AND book_id = ? AND chapter = ? AND verse_start IN (?)', [u.id, v.livro, v.capitulo, lista]);
+      for (const n of cor ? lista : []) await tx.gravar('INSERT INTO bible_highlights (tenant_id, user_id, version_id, book_id, chapter, verse_start, verse_end, color_token) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [u.tenant, u.id, v.versao, v.livro, v.capitulo, n, n, cor]);
     });
   },
 
@@ -336,6 +345,13 @@ export const acoesDoAluno: Record<string, (dados: Dados, u: Usuario) => Promise<
   async livroAvaliar(dados, u) {
     const livro = await livroDaPessoa(db, u, dados);
     await db.gravar('UPDATE user_books SET rating = ? WHERE id = ?', [dados.nota === null ? null : inteiro(dados, 'nota', 'Nota', { min: 1, max: 5 }), livro.id]);
+  },
+
+  /** Link pessoal para indicar o app. Só a liderança tem. */
+  async indicacao(_dados, u) {
+    if (u.papel === 'aluno') throw new Erro('Só a liderança indica o app.', 403);
+    const codigo = await codigoDeIndicacao(u);
+    return { caminho: `/indicacao/${codigo}`, total: (await db.uma('SELECT COUNT(*) AS n FROM users WHERE referred_by = ? AND tenant_id = ? AND deleted_at IS NULL', [u.id, u.tenant]))!.n };
   },
 
   async metaAnoSalvar(dados, u) {

@@ -625,12 +625,6 @@ h1.screen + .palavra { margin-top: 10px; }
 .itens.lista .item:first-child { border-top: 0; }
 .itens.lista .data-bloco { align-self: center; }
 .itens.lista .clube { flex-direction: row-reverse; }
-/* Dois clubes inteiros e o terceiro vazando na borda, como convite para arrastar */
-.abertos.carrossel { --margem: 16px; display: flex; gap: 12px; margin-inline: calc(-1 * var(--margem)); padding: 2px var(--margem) 6px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding-inline: var(--margem); scrollbar-width: none; }
-.abertos.carrossel article { flex: 1 0 calc((100% - 24px) / 2.35); width: 0; min-width: 0; padding: 16px; scroll-snap-align: start; }
-.abertos.carrossel h3 { font-size: 20px; }
-.abertos.carrossel footer { flex-direction: column; align-items: stretch; gap: 10px; }
-.abertos.carrossel .btn-ghost { padding: 0 8px; }
 .abertos.lista { display: block; }
 .abertos.lista article { padding: 16px 0; border-radius: 0; background: none; border-top: 1px solid var(--border); }
 .abertos.lista article:first-child { border-top: 0; }
@@ -735,8 +729,13 @@ a.btn-ghost { text-decoration: none; }
 .viradas { display: flex; justify-content: space-between; gap: 10px; margin-top: 20px; }
 .creditos { margin-top: 24px; font-size: 13px; line-height: 1.5; }
 .citado { margin: 0; font-family: var(--font-serif); font-size: 20px; line-height: 1.5; max-height: 30dvh; overflow-y: auto; }
-.tintas { display: flex; align-items: center; gap: 10px; margin: 18px 0; }
-.tintas .btn-ouro { margin-left: auto; }
+.tintas { display: flex; align-items: center; gap: 10px; }
+.verses p.marcado span { text-decoration: underline dotted 2px var(--action); text-underline-offset: 6px; }
+.verses p.marcado { background: var(--surface-2); }
+.barra-versos { position: fixed; z-index: 25; left: 10px; right: 10px; bottom: calc(76px + env(safe-area-inset-bottom)); max-width: 520px; margin: 0 auto; padding: 6px 16px 14px; border: 1px solid var(--border); border-radius: 24px; background: var(--surface); box-shadow: 0 14px 36px rgba(7, 26, 58, 0.24); }
+.barra-versos strong { font-family: var(--font-serif); font-size: 19px; font-weight: 600; }
+.barra-versos .linha > .icone:last-child { margin-right: -10px; }
+.barra-versos .btn-ouro { margin-left: auto; padding: 0 18px; }
 .tinta { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--border); border-radius: 50%; color: var(--text); }
 .cor-agua.tinta, .cor-agua.pingo { background: var(--marca-agua); }
 .cor-folha.tinta, .cor-folha.pingo { background: var(--marca-folha); }
@@ -829,15 +828,71 @@ a.btn-ghost { text-decoration: none; }
 .convite-banner .agua i { display: none; }
 .inicio .hero { margin-top: 24px; }
 .inicio .lendo { margin-top: 76px; }
-.clubes-carrossel { --margem: 16px; --cabem: 2.35; display: flex; gap: 12px; margin: 14px calc(-1 * var(--margem)) 0; padding: 0 var(--margem) 4px; overflow-x: auto; scroll-snap-type: x proximity; scroll-padding-inline: var(--margem); scrollbar-width: none; }
-.clubes-carrossel article { flex: 0 0 calc((100% - 24px) / var(--cabem)); display: flex; flex-direction: column; min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: 20px; background: var(--surface); scroll-snap-align: start; }
-.clubes-carrossel article:nth-last-child(2):first-child, .clubes-carrossel article:nth-last-child(2):first-child + article { flex: 1 1 0; }
-.clubes-carrossel article:only-child { flex: 1; }
-.clube-livro { display: grid; place-items: center; padding: 14px 0; border-radius: 12px; background: var(--glass); }
-.clube-livro .cover { width: 68px; height: 98px; background: #fdfdff; color: #071a3a; border-color: transparent; border-left-color: var(--water); box-shadow: 0 6px 14px rgba(7, 26, 58, 0.16); }
-.clubes-carrossel h3 { margin: 12px 0 0; font-size: 16px; line-height: 1.25; font-weight: 700; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.clubes-carrossel p { margin: 3px 0 12px; color: var(--muted); font-size: 14px; line-height: 1.35; }
-.clubes-carrossel button { width: 100%; min-height: 44px; margin-top: auto; padding: 0; border-radius: 12px; font-size: 15px; }
+.clubes-carrossel { position: relative; display: flex; gap: 12px; margin: 14px -16px 0; padding: 0 13% 6px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.clubes-carrossel article { flex: 0 0 100%; display: flex; flex-direction: column; min-width: 0; padding: 14px 14px 16px; border: 1px solid var(--border); border-radius: 24px; background: var(--surface); scroll-snap-align: center; scroll-snap-stop: always; }
+.clube-livro { display: grid; place-items: center; padding: 20px 0; border-radius: 16px; background: linear-gradient(180deg, var(--agua-alta), var(--agua-baixa)); }
+.clube-livro .cover { width: 104px; height: 150px; background: #fdfdff; color: #071a3a; border-color: transparent; border-left-color: var(--action); box-shadow: 0 12px 24px rgba(7, 26, 58, 0.28); }
+.clubes-carrossel h3 { margin: 16px 4px 0; font-family: var(--font-serif); font-size: 23px; line-height: 1.2; font-weight: 600; overflow-wrap: anywhere; }
+.clubes-carrossel p { margin: 4px 4px 16px; color: var(--muted); font-size: 15px; line-height: 1.4; }
+.clubes-carrossel button { width: 100%; min-height: 48px; margin-top: auto; padding: 0; border-radius: 14px; font-size: 16px; }
+
+/* A Bíblia em um ano no Início */
+.inicio .plano { margin-top: 16px; padding: 24px 22px 0; border-radius: 26px; }
+.inicio .plano h2 { font-size: 26px; }
+.inicio .plano .linha .num { font-weight: 700; }
+.inicio .plano:not(:has(.plano-pe)) { padding-bottom: 22px; }
+.plano .amanha { margin: 2px 0 14px; }
+.plano-pe { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 54px; padding: 0; border: 0; border-top: 1px solid var(--border); background: none; color: var(--action); font-size: 15px; font-weight: 700; text-align: left; }
+[data-theme='dark'] .plano-pe { color: var(--water); }
+.inicio .plano.principal { margin-top: 24px; background: linear-gradient(150deg, var(--hero), var(--fundo-mar)); color: #fff; }
+.principal .bar { background: rgba(255, 255, 255, 0.22) !important; }
+.principal :is(p, .dia-plano small) { color: #d3e2ff !important; }
+.principal .dia-plano span button { color: #fff; font-size: 21px; text-decoration-color: rgba(255, 255, 255, 0.45); }
+.principal .marcar { width: 52px; height: 52px; border-color: #fff; }
+.principal .dia-plano.lido .marcar { border-color: var(--gold); }
+.principal :is(.plano-pe, .dia-plano) { border-color: rgba(255, 255, 255, 0.2); color: #fff !important; }
+.outro-livro { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; min-height: 72px; margin-top: 14px; padding: 14px 20px; border: 1px solid var(--border); border-radius: 22px; background: var(--surface); color: var(--text); text-align: left; }
+.outro-livro strong { display: block; font-size: 16px; }
+.outro-livro small { display: block; margin-top: 3px; color: var(--muted); font-size: 14px; }
+.outro-livro svg { flex: none; color: var(--action); }
+.hero .dica-ritmo { margin: 12px 0 0; color: #fff; font-size: 15px; font-weight: 600; }
+.parou small { display: block; margin-top: 6px; font-size: 14px; }
+.barra-versos .tintas { gap: 8px; }
+@media (max-width: 370px) { .barra-versos { padding-inline: 12px; } .barra-versos .btn-ouro { padding: 0 13px; font-size: 15px; } }
+
+/* Objetivos e indicação */
+.indicar { display: flex; width: 100%; margin: 0 0 26px; }
+.link-indicacao { width: 100%; min-height: 48px; margin-top: 14px; padding: 0 14px; border: 1px solid var(--border); border-radius: var(--radius-s); background: var(--surface); color: var(--text); font-size: 15px; }
+.objetivos-meus { margin: 0 0 30px; }
+.objetivos-meus h2 { margin: 0; font-family: var(--font-serif); font-size: 23px; font-weight: 600; letter-spacing: -0.01em; }
+.objetivo, .objetivo-vazio { display: block; width: 100%; margin-top: 12px; padding: 20px; border: 0; border-radius: 22px; background: var(--glass); color: var(--text); text-align: left; }
+.objetivo strong { display: block; font-family: var(--font-serif); font-size: 22px; line-height: 1.2; font-weight: 600; overflow-wrap: anywhere; }
+.objetivo > small { display: block; margin-top: 4px; color: var(--muted); font-size: 14px; }
+.objetivo-vazio p { margin: 0 0 16px; font-size: 16px; line-height: 1.5; }
+.objetivo.alcancado { background: linear-gradient(150deg, var(--aro-luz), var(--gold)); color: var(--gold-ink); }
+.objetivo.alcancado > small { color: inherit; }
+.meta { margin-top: 16px; font-size: 15px; }
+.meta p { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; line-height: 1.35; }
+.meta .bar { display: block; margin-top: 8px; background: var(--surface); }
+.gaveta .meta .bar { background: var(--surface-2); }
+.meta.feita svg { flex: none; color: var(--success); }
+.gaveta h3 { margin: 26px 0 4px; font-size: 16px; }
+.opcao-livro { display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 8px 0; border-top: 1px solid var(--border); font-size: 16px; line-height: 1.35; cursor: pointer; }
+.opcao-livro input { flex: none; width: 24px; height: 24px; margin: 0; accent-color: var(--action); }
+.opcao-livro small { display: block; color: var(--muted); font-size: 14px; }
+.nota-livros { margin: 10px 0 0; font-size: 14px; }
+.ideias { display: flex; gap: 8px; margin: 4px -20px 18px; padding: 2px 20px; overflow-x: auto; scrollbar-width: none; }
+.ideias .chip { flex: none; }
+.novo-objetivo .chips { margin-bottom: 10px; }
+.novo-objetivo .chip { padding: 0 14px; }
+.passo-meta { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 64px; border-top: 1px solid var(--border); font-size: 16px; }
+.passo-meta > div { flex: none; display: flex; align-items: center; gap: 6px; }
+.passo-meta b { min-width: 34px; text-align: center; font-family: var(--font-serif); font-size: 26px; font-weight: 600; }
+.passo-meta button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 1.5px solid var(--action); border-radius: 50%; background: none; color: var(--action); }
+.passo-meta button:disabled { opacity: 0.35; }
+.passo-meta select, .outra-meta input { min-height: 46px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius-s); background: var(--surface); color: var(--text); font-size: 16px; }
+.outra-meta { display: flex; gap: 4px; padding: 9px 0; border-top: 1px solid var(--border); }
+.outra-meta input { flex: 1; min-width: 0; }
 
 .capitular { display: inline-block; }
 .capitular::first-letter { text-transform: uppercase; }
@@ -883,15 +938,19 @@ a.btn-ghost { text-decoration: none; }
   .tabbar-inner { max-width: 1064px; gap: 6px; justify-content: center; }
   .tab { flex: none; flex-direction: row; gap: 8px; min-height: 64px; padding: 0 14px; border-radius: 0; font-size: 15px; font-weight: 600; border-bottom: 3px solid transparent; border-top: 3px solid transparent; }
   .tab[aria-current='page'] { border-bottom-color: currentColor; }
-  .toast { bottom: 28px; }
+  .toast, .barra-versos { bottom: 28px; }
   .inicio { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); column-gap: 60px; align-items: center; }
-  .inicio .home-head, .inicio .banners, .inicio .turmas { grid-column: 1 / -1; }
+  .inicio .home-head, .inicio .banners, .inicio .turmas, .inicio .plano { grid-column: 1 / -1; }
+  .inicio .plano { margin-top: 48px; padding: 30px 34px 0; }
+  .inicio .plano:not(.principal) .dia-plano span button { font-size: 20px; }
+  .inicio .plano:not(.principal) { order: 1; }
+  .inicio .turmas { order: 2; }
+  .inicio .outro-livro, .inicio .outro-livro + .palavra { margin-top: 44px; }
   .banners-trilho > * { height: clamp(260px, 27vw, 420px); }
   .inicio .hero { margin-top: 44px; }
-  .clubes-carrossel { --margem: 28px; gap: 20px; margin-top: 18px; }
-  .clubes-carrossel article { --cabem: 4.4; padding: 16px; max-width: 300px; }
-  .clubes-carrossel h3 { font-size: 18px; }
   .filtros-evento { margin-inline: 0; padding-inline: 0; }
+  .clubes-carrossel { gap: 20px; margin: 18px 0 0; padding: 0 0 6px; }
+  .clubes-carrossel article { flex: 0 0 calc((100% - 60px) / 3.5); scroll-snap-align: start; }
   .inicio .home-head { margin-bottom: 36px; }
   .home-head .hello { font-size: 40px; }
   .inicio .hero { align-self: stretch; padding: 38px 40px; }
@@ -912,9 +971,6 @@ a.btn-ghost { text-decoration: none; }
   .topo + .itens { margin-top: 26px; }
   .itens.grade { grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 20px; }
   .itens.grade .item { font-size: 18px; }
-  .abertos.carrossel { --margem: 28px; gap: 20px; }
-  .abertos.carrossel article { flex-basis: calc((100% - 60px) / 3.35); padding: 22px; }
-  .abertos.carrossel h3 { font-size: 24px; }
   .estantes { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 34px 26px; }
   .gaveta { margin: auto; border-radius: 26px; }
 }

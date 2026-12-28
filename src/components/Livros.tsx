@@ -12,7 +12,7 @@ export type Agir = (acao: string, dados?: Record<string, unknown>) => Promise<an
 export const STATUSES: BookStatus[] = ['Na fila', 'Em jornada', 'Concluído', 'Pausado'];
 const parte = (b: Book) => `${Math.min(100, (b.currentPage / b.totalPages) * 100)}%`;
 /** Páginas por dia de leitura neste livro, nos últimos 30 dias em que leu. */
-const ritmoDe = (state: AppState, livro: Book) => {
+export const ritmoDe = (state: AppState, livro: Book) => {
   const dias = new Map<string, number>();
   for (const s of state.sessions) if (s.book === livro.title && s.pages > 0) dias.set(s.date, (dias.get(s.date) ?? 0) + s.pages);
   const ultimos = [...dias].sort(([a], [b]) => b.localeCompare(a)).slice(0, 30);

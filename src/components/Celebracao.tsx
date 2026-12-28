@@ -10,7 +10,7 @@ export interface Festa { titulo: string; pontos: number; itens: Celebration[] }
 export function montarFesta(itens: Celebration[], missao = false): Festa | null {
   if (!itens.length && !missao) return null;
   const nivel = itens.find((i) => i.code === 'subiu-de-nivel');
-  const principal = itens.find((i) => i.code === 'livro-concluido') ?? itens.find((i) => i.code === 'semana-perfeita') ?? nivel ?? itens[0];
+  const principal = itens.find((i) => i.code === 'objetivo') ?? itens.find((i) => i.code === 'livro-concluido') ?? itens.find((i) => i.code === 'semana-perfeita') ?? nivel ?? itens[0];
   const titulo = missao && !principal ? 'Missão de hoje feita' : principal === nivel && nivel ? `Você chegou ao ${nivel.name.toLowerCase()}` : itens.length > 1 && !nivel ? `${itens.length} conquistas de uma vez` : principal.name;
   return { titulo, pontos: itens.reduce((n, i) => n + i.points, 0) + (missao ? PONTOS.missao : 0) + (itens.some((i) => i.code === 'semana-perfeita') ? PONTOS.semanaPerfeita : 0), itens };
 }

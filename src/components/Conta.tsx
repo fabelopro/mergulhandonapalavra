@@ -3,6 +3,7 @@ import '../styles/app.css';
 import { Icone, Mestre } from './brand';
 import { api, aplicarTema, temaSalvo } from '../lib/api';
 
+export interface Indicacao { codigo: string; nome: string; igreja: number | null }
 interface Igreja { id: number; nome: string; cidade: string; uf: string }
 
 const CIENTE = 'Estou ciente de que os líderes da minha igreja veem meu progresso de leitura, cursos e clubes. Minhas anotações são só minhas.';
@@ -45,8 +46,8 @@ const Ciente = () => <label className="check"><input name="ciente" type="checkbo
 /** Entrada e cadastro do app. */
 const nomeLembrado = () => { try { return localStorage.getItem('mergulhando-nome') ?? ''; } catch { return ''; } };
 
-export function Conta({ demo, convite, correio, onEnter }: { demo: boolean; convite?: string; correio: boolean; onEnter: (papel?: string) => void }) {
-  const [criando, setCriando] = useState(Boolean(convite) && !demo);
+export function Conta({ demo, convite, indicacao, correio, onEnter }: { demo: boolean; convite?: string; indicacao?: Indicacao; correio: boolean; onEnter: (papel?: string) => void }) {
+  const [criando, setCriando] = useState(Boolean(convite || indicacao) && !demo);
   const [comConvite, setComConvite] = useState(false);
   const [nome] = useState(nomeLembrado);
   const [esqueci, setEsqueci] = useState(false);
@@ -56,7 +57,7 @@ export function Conta({ demo, convite, correio, onEnter }: { demo: boolean; conv
   }, [criando]);
   const { erro, enviando, onSubmit } = useEnvio(async (dados) => {
     if (demo) return onEnter();
-    const { papel } = await api('conta', criando ? 'cadastrar' : 'entrar', dados);
+    const { papel } = await api('conta', criando ? 'cadastrar' : 'entrar', indicacao ? { ...dados, indicacao: indicacao.codigo } : dados);
     if (criando && dados.codigo) location.href = `/app?convite=${encodeURIComponent(String(dados.codigo).trim())}`;
     else onEnter(papel);
   });
@@ -65,7 +66,7 @@ export function Conta({ demo, convite, correio, onEnter }: { demo: boolean; conv
     <main className="login entrada">
       <Mestre altura={criando ? 190 : 270} />
       <h1>{criando ? 'Vire um mergulhador' : nome ? `Bom mergulho de novo, ${nome}` : 'Mergulhando na Palavra'}</h1>
-      <p className="lead">{convite ? 'Crie sua conta para entrar na turma.' : criando ? 'Leia, anote e caminhe com a sua igreja.' : 'Entre com seu e-mail e senha.'}</p>
+      <p className="lead">{indicacao && criando ? `${indicacao.nome} chamou você. Crie sua conta.` : convite ? 'Crie sua conta para entrar na turma.' : criando ? 'Leia, anote e caminhe com a sua igreja.' : 'Entre com seu e-mail e senha.'}</p>
       <form key={String(criando)} onSubmit={onSubmit}>
         {criando && (
           <>
@@ -73,7 +74,7 @@ export function Conta({ demo, convite, correio, onEnter }: { demo: boolean; conv
             <label className="field"><span>Nome</span><input name="nome" autoComplete="name" required maxLength={120} /></label>
             <label className="field">
               <span>Sua igreja</span>
-              <select name="igreja" required defaultValue="">
+              <select key={igrejas ? 'pronta' : 'abrindo'} name="igreja" required defaultValue={igrejas?.some((i) => i.id === indicacao?.igreja) ? indicacao!.igreja! : ''}>
                 <option value="" disabled>{igrejas ? 'Escolha' : 'Carregando…'}</option>
                 {igrejas?.map((i) => <option key={i.id} value={i.id}>{i.cidade}/{i.uf} · {i.nome}</option>)}
               </select>

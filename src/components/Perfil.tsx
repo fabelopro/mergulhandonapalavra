@@ -7,7 +7,9 @@ import { hojeIso } from '../lib/datas';
 import { nivelDe } from '../lib/pontos';
 import { Helmet, Icone } from './brand';
 import type { Agir } from './Livros';
+import { Objetivos } from './Objetivos';
 import { Rosca } from './Rosca';
+import { Gaveta } from './Gaveta';
 
 const limitar = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 
@@ -16,6 +18,8 @@ export function FotoNoEscafandro({ user, agir, tamanho = 224, level }: { user: A
   const arquivo = useRef<HTMLInputElement>(null);
   const [crop, setCrop] = useState<Crop>(user.crop ?? { x: 0, y: 0, zoom: 1, a: 1 });
   const [aviso, setAviso] = useState('');
+  // A foto só se move depois de tocar em Ajustar.
+  const [ajustando, setAjustando] = useState(false);
   const atual = useRef(crop);
   const arrasto = useRef<{ px: number; py: number; x: number; y: number } | null>(null);
   const espera = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -34,7 +38,7 @@ export function FotoNoEscafandro({ user, agir, tamanho = 224, level }: { user: A
     const sobraY = vidro * (base.zoom * Math.max(1 / base.a, 1) - 1);
     mudar({ ...atual.current, x: sobraX > 1 ? limitar(base.x + (2 * dx) / sobraX, -1, 1) : 0, y: sobraY > 1 ? limitar(base.y + (2 * dy) / sobraY, -1, 1) : 0 });
   };
-  const eventos = user.photo ? {
+  const eventos = user.photo && ajustando ? {
     onPointerDown: (e: PointerEvent<HTMLDivElement>) => { e.currentTarget.setPointerCapture(e.pointerId); arrasto.current = { px: e.clientX, py: e.clientY, x: atual.current.x, y: atual.current.y }; },
     onPointerMove: (e: PointerEvent<HTMLDivElement>) => { const a = arrasto.current; if (a) mover(e.clientX - a.px, e.clientY - a.py, { ...atual.current, x: a.x, y: a.y }); },
     onPointerUp: () => { arrasto.current = null; },
@@ -48,16 +52,18 @@ export function FotoNoEscafandro({ user, agir, tamanho = 224, level }: { user: A
 
   return (
     <div className="foto-escafandro">
-      <div className={user.photo ? 'arrastavel' : ''} {...eventos}><Helmet name={user.name} photo={user.photo} crop={user.photo ? crop : null} size={tamanho} level={level} /></div>
-      {user.photo && (
+      <div className={user.photo && ajustando ? 'arrastavel' : ''} {...eventos}><Helmet name={user.name} photo={user.photo} crop={user.photo ? crop : null} size={tamanho} level={level} /></div>
+      {user.photo && ajustando && (
         <>
           <p className="muted">Arraste pra enquadrar no vidro.</p>
           <label className="zoom"><span>Zoom</span><input className="trilho" type="range" min={1} max={3} step={0.05} value={crop.zoom} onChange={(e) => mudar({ ...atual.current, zoom: Number(e.target.value) })} style={{ '--p': `${((crop.zoom - 1) / 2) * 100}%` } as React.CSSProperties} /><span className="num">{Math.round(crop.zoom * 100)}%</span></label>
         </>
       )}
       <div className="foto-acoes">
-        <button type="button" className="btn-ghost" onClick={() => arquivo.current?.click()}><Icone nome="camera" tamanho={18} /> {user.photo ? 'Trocar foto' : 'Adicionar foto'}</button>
-        {user.photo && <button type="button" className="btn-subtle perigo" onClick={() => { clearTimeout(espera.current); void agir('fotoSalvar', { foto: null }); }}><Icone nome="lixo" tamanho={18} /> Remover</button>}
+        {user.photo && ajustando && <button type="button" className="btn" onClick={() => setAjustando(false)}>Pronto</button>}
+        {user.photo && !ajustando && <button type="button" className="btn-ghost" onClick={() => setAjustando(true)}>Ajustar foto</button>}
+        {(!user.photo || ajustando) && <button type="button" className="btn-ghost" onClick={() => arquivo.current?.click()}><Icone nome="camera" tamanho={18} /> {user.photo ? 'Trocar' : 'Adicionar foto'}</button>}
+        {user.photo && ajustando && <button type="button" className="btn-subtle perigo" onClick={() => { clearTimeout(espera.current); setAjustando(false); void agir('fotoSalvar', { foto: null }); }}><Icone nome="lixo" tamanho={18} /> Remover</button>}
       </div>
       {aviso && <p className="error" role="alert">{aviso}</p>}
       <input ref={arquivo} type="file" accept="image/*" hidden onChange={async (e) => {
@@ -71,7 +77,7 @@ export function FotoNoEscafandro({ user, agir, tamanho = 224, level }: { user: A
         const novo = { x: 0, y: 0, zoom: 1, a: limitar(r.a, 0.2, 5) };
         atual.current = novo;
         setCrop(novo);
-        await agir('fotoSalvar', { foto: r.dados, crop: novo });
+        if (await agir('fotoSalvar', { foto: r.dados, crop: novo })) setAjustando(true);
       }} />
     </div>
   );
@@ -107,6 +113,29 @@ function Numeros({ state }: { state: AppState }) {
   );
 }
 
+/** Só moderadores e master. */
+function Indicar({ agir }: { agir: Agir }) {
+  const [dado, setDado] = useState<{ caminho: string; total: number } | null>(null);
+  const [copiado, setCopiado] = useState(false);
+  const link = dado ? location.origin + dado.caminho : '';
+  const texto = `Estou lendo com o Mergulhando na Palavra e quero você comigo. Crie sua conta: ${link}`;
+  return (
+    <>
+      <button className="btn indicar" onClick={async () => { const r = await agir('indicacao'); if (r?.caminho) setDado(r); }}><Icone nome="enviar" tamanho={20} /> Indicar o app</button>
+      {dado && (
+        <Gaveta titulo="Indicar o app" aoFechar={() => { setDado(null); setCopiado(false); }}>
+          <p className="texto">Quem entrar pelo seu link já cai no cadastro.{dado.total > 0 && ` ${dado.total} ${dado.total === 1 ? 'pessoa já entrou' : 'pessoas já entraram'} por ele.`}</p>
+          <input className="link-indicacao" readOnly value={link} aria-label="Seu link" onFocus={(e) => e.target.select()} />
+          <div className="saidas">
+            <a className="btn" href={`https://wa.me/?text=${encodeURIComponent(texto)}`} target="_blank" rel="noopener noreferrer">Enviar no WhatsApp</a>
+            <button className="btn-ghost" onClick={() => navigator.clipboard.writeText(link).then(() => setCopiado(true), () => {})}>{copiado ? 'Link copiado' : 'Copiar link'}</button>
+          </div>
+        </Gaveta>
+      )}
+    </>
+  );
+}
+
 /** Quem lidera vê também os números de quem acompanha. */
 function Rede({ master }: { master: boolean }) {
   const [r, setR] = useState<any>(null);
@@ -131,6 +160,8 @@ export function Profile({ state, demo, agir, onBack, onLogout }: { state: AppSta
     <>
       <header className="topo"><h1 className="screen">Meu perfil</h1><button className="icone" onClick={onBack} aria-label="Fechar"><Icone nome="fecha" /></button></header>
       <FotoNoEscafandro user={state.user} agir={agir} level={nivelDe(state.points).n} />
+      {!demo && state.user.role !== 'aluno' && <Indicar agir={agir} />}
+      {!demo && <Objetivos state={state} agir={agir} />}
       <Numeros state={state} />
       {!demo && state.user.role !== 'aluno' && <Rede master={state.user.role === 'master'} />}
       <form onSubmit={async (e) => { e.preventDefault(); setSalvo(Boolean(await agir('perfilSalvar', { nome: String(new FormData(e.currentTarget).get('nome')).trim() }))); }} onChange={() => setSalvo(false)}>

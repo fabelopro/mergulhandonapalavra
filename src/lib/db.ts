@@ -19,7 +19,7 @@ const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
  * Aumente a cada mudança no schema.sql. O arquivo inteiro roda de novo: tabela
  * nova entra sozinha; coluna nova em tabela existente exige ALTER em `migrate`.
  */
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 
 let pool: mysql.Pool | null = null;
 let ready: Promise<void> | null = null;
@@ -64,8 +64,12 @@ async function migrate(): Promise<void> {
     const statements = schemaSql.replace(/^\s*--.*$/gm, '').split(/;\s*(?:\n|$)/).map((sql) => sql.trim()).filter(Boolean);
     for (const sql of statements) await connection.query(sql);
     const anterior = Number(rows[0]?.version ?? 0);
-    const [coluna] = await connection.query<mysql.RowDataPacket[]>("SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'events' AND column_name = 'kind'");
-    if (!coluna.length) await connection.query("ALTER TABLE events ADD COLUMN kind ENUM('imersao','capacitacao','workshop','congresso') NULL COMMENT 'Formato; curso fica em courses' AFTER event_url");
+    const colunaNova = async (tabela: string, coluna: string, tipo: string) => {
+      const [tem] = await connection.query<mysql.RowDataPacket[]>('SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?', [tabela, coluna]);
+      if (!tem.length) await connection.query(`ALTER TABLE ${tabela} ADD COLUMN ${coluna} ${tipo}`);
+    };
+    await colunaNova('events', 'kind', "ENUM('imersao','capacitacao','workshop','congresso') NULL COMMENT 'Formato; curso fica em courses' AFTER event_url");
+    await colunaNova('users', 'referred_by', "BIGINT UNSIGNED NULL COMMENT 'Quem indicou o app' AFTER church_id");
     // Pontos: quem já tinha história recebe pelos valores novos.
     if (anterior > 0 && anterior < 4) {
       await connection.query(`UPDATE points_ledger SET points = CASE WHEN source = 'perfect_week' THEN ${PONTOS.semanaPerfeita} WHEN ref_type = 'share' THEN ${PONTOS.espalhe} ELSE ${PONTOS.missao} END WHERE source = 'perfect_week' OR (source = 'daily_mission' AND ref_type IN ('mission','share'))`);

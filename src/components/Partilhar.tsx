@@ -22,6 +22,7 @@ export function Partilhar({ titulo, cartao, mensagem, aoPartilhar, aoFechar }: {
   const doAparelho = imagem && typeof navigator.canShare === 'function' && navigator.canShare({ files: [imagem.arquivo] });
   return (
     <Gaveta titulo={titulo} aoFechar={aoFechar}>
+      {falhou && <blockquote className="citado">{cartao.texto}</blockquote>}
       {!falhou && <div className="cartao-previa" aria-busy={!imagem}>{imagem && <img src={imagem.url} alt={`Cartão: ${cartao.texto}`} />}</div>}
       <div className="saidas">
         {doAparelho && <button type="button" className="btn" onClick={() => navigator.share({ files: [imagem.arquivo], text: completa }).then(() => aoPartilhar?.(), () => { /* a pessoa desistiu */ })}><Icone nome="enviar" tamanho={20} /> Compartilhar imagem</button>}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { AppState, Club, ClubRoom, Meeting, OpenClub, Speech } from '../lib/tipos';
 import { baixarAgenda } from '../lib/agenda';
 import { SUGESTOES_DE_CLUBE } from '../lib/sugestoes';
@@ -26,15 +26,14 @@ export function MeusClubes({ clubes, vista, onAbrir }: { clubes: Club[]; vista: 
   );
 }
 
-export function ClubesAbertos({ clubes, vista = 'grade', onEntrar }: { clubes: OpenClub[]; vista?: Vista; onEntrar: (id: string) => Promise<unknown> }) {
+function ClubesEmLista({ clubes, onEntrar }: { clubes: OpenClub[]; onEntrar: (id: string) => Promise<unknown> }) {
   const [indo, setIndo] = useState('');
   return (
-    <div className={vista === 'grade' ? 'abertos carrossel' : 'abertos lista'} tabIndex={vista === 'grade' && clubes.length > 2 ? 0 : undefined} role="group" aria-label="Clubes de leitura">
+    <div className="abertos lista">
       {clubes.map((c) => (
         <article key={c.id}>
           <h3>{c.name}</h3>
           {c.book && <p className="lendo-agora">Lendo {c.book}</p>}
-          {c.description && <p>{c.description}</p>}
           <footer>
             <small>{[c.cadence, c.capacity ? vagas(c) : null].filter(Boolean).join(' · ')}</small>
             <button className="btn-ghost" disabled={Boolean(indo)} onClick={async () => { setIndo(c.id); await onEntrar(c.id); setIndo(''); }}>Participar</button>
@@ -45,36 +44,46 @@ export function ClubesAbertos({ clubes, vista = 'grade', onEntrar }: { clubes: O
   );
 }
 
-/** Um carrossel só: primeiro os clubes da pessoa, depois os que ela pode entrar. */
-export function CarrosselDeClubes({ state, agir, onAbrir }: { state: AppState; agir: Agir; onAbrir: (id: string) => void }) {
+/** No celular, um clube inteiro no meio e os vizinhos vazando dos dois lados. */
+function Carrossel({ meus, abertos, agir, onAbrir }: { meus: Club[]; abertos: OpenClub[]; agir: Agir; onAbrir: (id: string) => void }) {
+  const trilho = useRef<HTMLDivElement>(null);
   const [indo, setIndo] = useState('');
-  const meus = state.clubs.map((c) => ({ ...c, meu: true, proximo: c.next ? periodo(c.next.start, null) : '' }));
-  const outros = state.openClubs.map((c) => ({ ...c, meu: false, proximo: '' }));
-  const todos = [...meus, ...outros];
-  if (!todos.length) return state.user.role === 'aluno' ? null : <ClubesSugeridos />;
+  const [celular] = useState(() => matchMedia('(max-width: 899px)').matches);
+  const todos = [...meus.map((c) => ({ ...c, meu: true, proximo: c.next ? periodo(c.next.start, null) : '' })), ...abertos.map((c) => ({ ...c, meu: false, proximo: '' }))];
+  // Com três ou mais, o último abre a fila: assim o primeiro já nasce no centro, com vizinho dos dois lados.
+  const centro = celular && todos.length > 2;
+  const fila = centro ? [todos.at(-1)!, ...todos.slice(0, -1)] : todos;
+  useLayoutEffect(() => {
+    const t = trilho.current;
+    const alvo = centro && (t?.children[1] as HTMLElement | undefined);
+    if (t && alvo) t.scrollLeft = alvo.offsetLeft - (t.clientWidth - alvo.offsetWidth) / 2;
+  }, [centro, todos.length]);
   return (
-    <section className="turmas">
-      <h2>Clubes de leitura</h2>
-      <div className="clubes-carrossel" tabIndex={todos.length > 2 ? 0 : undefined} role="group" aria-label="Clubes de leitura">
-        {todos.map((c) => (
-          <article key={c.id}>
-            <span className="clube-livro"><BookCover title={c.book || c.name} author="" /></span>
-            <h3>{c.name}</h3>
-            <p>{c.proximo || c.cadence || (c.occupied > 1 ? `${c.occupied} pessoas` : 'Turma nova')}</p>
-            {c.meu ? <button className="btn-ghost" onClick={() => onAbrir(c.id)}>Abrir</button> : <button className="btn" disabled={Boolean(indo)} onClick={async () => { setIndo(c.id); if (await agir('clubeParticipar', { clube: c.id })) onAbrir(c.id); setIndo(''); }}>Participar</button>}
-          </article>
-        ))}
-      </div>
-    </section>
+    <div ref={trilho} className="clubes-carrossel" tabIndex={todos.length > 1 ? 0 : undefined} role="group" aria-label="Clubes de leitura">
+      {fila.map((c) => (
+        <article key={c.id}>
+          <span className="clube-livro"><BookCover title={c.book || c.name} author="" large /></span>
+          <h3>{c.name}</h3>
+          <p>{[c.proximo || c.cadence, c.occupied > 1 ? `${c.occupied} pessoas` : ''].filter(Boolean).join(' · ') || 'Turma nova'}</p>
+          {c.meu ? <button className="btn-ghost" onClick={() => onAbrir(c.id)}>Abrir</button> : <button className="btn" disabled={Boolean(indo)} onClick={async () => { setIndo(c.id); if (await agir('clubeParticipar', { clube: c.id })) onAbrir(c.id); setIndo(''); }}>Participar</button>}
+        </article>
+      ))}
+    </div>
   );
 }
 
+/** Início: primeiro os clubes da pessoa, depois os que ela pode entrar. */
+export function ClubesNoInicio({ state, agir, onAbrir }: { state: AppState; agir: Agir; onAbrir: (id: string) => void }) {
+  if (!state.clubs.length && !state.openClubs.length) return state.user.role === 'aluno' ? null : <ClubesSugeridos />;
+  return <section className="turmas"><h2>Clubes de leitura</h2><Carrossel meus={state.clubs} abertos={state.openClubs} agir={agir} onAbrir={onAbrir} /></section>;
+}
+
 /** Só a liderança vê, enquanto não há clube: abre o painel com o clube já preenchido. */
-export function ClubesSugeridos() {
+function ClubesSugeridos() {
   return (
     <section className="turmas">
       <h2>Sugestões de clubes</h2>
-      <div className="abertos carrossel">
+      <div className="abertos">
         {SUGESTOES_DE_CLUBE.map((c) => (
           <article key={c.id}>
             <h3>{c.nome}</h3>
@@ -103,7 +112,7 @@ export function ClubTab({ state, agir, onClub }: { state: AppState; agir: Agir; 
     <>
       <header className="topo"><h1 className="screen">Clubes</h1>{temItens && <TrocarVista vista={vista} mudar={setVista} />}</header>
       {!sozinho && <MeusClubes clubes={state.clubs} vista={vista} onAbrir={onClub} />}
-      {state.openClubs.length > 0 && <section className="turmas"><h2>{sozinho ? 'Clubes de leitura' : 'Outros clubes de leitura'}</h2><ClubesAbertos clubes={state.openClubs} vista={vista} onEntrar={(id) => agir('clubeParticipar', { clube: id })} /></section>}
+      {state.openClubs.length > 0 && <section className="turmas"><h2>{sozinho ? 'Clubes de leitura' : 'Outros clubes de leitura'}</h2>{vista === 'lista' ? <ClubesEmLista clubes={state.openClubs} onEntrar={(id) => agir('clubeParticipar', { clube: id })} /> : <Carrossel meus={[]} abertos={state.openClubs} agir={agir} onAbrir={onClub} />}</section>}
       {sozinho && state.openClubs.length === 0 && lider && <ClubesSugeridos />}
       {sozinho && state.openClubs.length === 0 && !lider ? <section className="chegada"><Mestre altura={210} /><h2>Entre na sua turma</h2>{convite}</section> : <details className="convite"><summary>Tenho um convite</summary>{convite}</details>}
     </>

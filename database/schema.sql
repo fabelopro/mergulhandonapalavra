@@ -81,6 +81,7 @@ CREATE TABLE IF NOT EXISTS users (
   staff_title     ENUM('lider','secretaria') NULL COMMENT 'Só para moderador',
   church_id       BIGINT UNSIGNED NULL,
   is_active       TINYINT(1)      NOT NULL DEFAULT 1,
+  referred_by     BIGINT UNSIGNED NULL COMMENT 'Quem indicou o app',
   consent_at      DATETIME        NULL COMMENT 'Ciência de que a liderança vê o progresso',
   last_seen_at    DATETIME        NULL,
   total_points    INT UNSIGNED    NOT NULL DEFAULT 0 COMMENT 'Cache; fonte da verdade é points_ledger',
@@ -858,6 +859,55 @@ CREATE TABLE IF NOT EXISTS app_settings (
   setting_value   VARCHAR(1000)   NOT NULL,
   PRIMARY KEY (tenant_id, setting_key),
   CONSTRAINT fk_app_settings_tenant FOREIGN KEY (tenant_id) REFERENCES tenants (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------------------------
+-- Objetivos da pessoa e indicação do app
+-- ----------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS goals (
+  id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id       BIGINT UNSIGNED NOT NULL,
+  user_id         BIGINT UNSIGNED NOT NULL,
+  title           VARCHAR(180)    NOT NULL,
+  started_on      DATE            NOT NULL,
+  due_on          DATE            NOT NULL,
+  done_at         DATETIME        NULL,
+  celebrated_at   DATETIME        NULL,
+  PRIMARY KEY (id),
+  KEY idx_goals_user (user_id, done_at),
+  CONSTRAINT fk_goals_user FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS goal_targets (
+  id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id       BIGINT UNSIGNED NOT NULL,
+  goal_id         BIGINT UNSIGNED NOT NULL,
+  user_id         BIGINT UNSIGNED NOT NULL,
+  kind            ENUM('livros','biblia','livre') NOT NULL,
+  amount          INT UNSIGNED    NOT NULL DEFAULT 1 COMMENT 'Livros no total, ou dias por semana na Bíblia',
+  label           VARCHAR(180)    NULL COMMENT 'Só na meta livre',
+  done_at         DATETIME        NULL COMMENT 'Só na meta livre',
+  PRIMARY KEY (id),
+  KEY idx_goal_targets_user (user_id),
+  CONSTRAINT fk_goal_targets_goal FOREIGN KEY (goal_id) REFERENCES goals (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS goal_books (
+  goal_id         BIGINT UNSIGNED NOT NULL,
+  user_book_id    BIGINT UNSIGNED NOT NULL,
+  PRIMARY KEY (goal_id, user_book_id),
+  CONSTRAINT fk_goal_books_goal FOREIGN KEY (goal_id) REFERENCES goals (id) ON DELETE CASCADE,
+  CONSTRAINT fk_goal_books_book FOREIGN KEY (user_book_id) REFERENCES user_books (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS referral_codes (
+  tenant_id       BIGINT UNSIGNED NOT NULL,
+  user_id         BIGINT UNSIGNED NOT NULL,
+  code            VARCHAR(20)     NOT NULL,
+  PRIMARY KEY (user_id),
+  UNIQUE KEY uq_referral_codes_code (code),
+  CONSTRAINT fk_referral_codes_user FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ----------------------------------------------------------------------------

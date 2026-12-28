@@ -27,7 +27,7 @@ function seedState(): AppState {
     openClubs: [],
     courses: [],
     messages: [],
-    events: [], banners: [], store: null, shares: [], achievements: [], celebrate: [], plan: { start: null, done: [] }, marks: [], yearGoal: 12, reminder: null, mail: { on: false, verified: false },
+    events: [], banners: [], store: null, shares: [], achievements: [], celebrate: [], plan: { start: null, done: [] }, marks: [], yearGoal: 12, goals: [], reminder: null, mail: { on: false, verified: false },
     missions: [{ date: somarDias(hoje, -2), done: true }, { date: somarDias(hoje, -1), done: true }],
     bible: { book: 'PSA', chapter: 1 },
     theme: 'light',

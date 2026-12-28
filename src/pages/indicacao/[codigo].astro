@@ -1,0 +1,19 @@
+---
+import Publica from '../../layouts/Publica.astro';
+import { isDatabaseConfigured } from '../../lib/db';
+import { quemIndicou } from '../../server/conta';
+
+export const prerender = false;
+
+// Público: só o primeiro nome de quem indicou.
+const codigo = (Astro.params.codigo ?? '').toUpperCase().slice(0, 20);
+const quem = isDatabaseConfigured() ? await quemIndicou(codigo).catch(() => undefined) : undefined;
+const nome = quem?.nome;
+---
+
+<Publica titulo={nome ? `${nome} chamou você para o Mergulhando` : 'Mergulhando na Palavra'} descricao="Leitura acompanhada, clubes, eventos e a Bíblia sempre onde você parou." caminho={`/indicacao/${codigo}`} indexar={false}>
+  <p class="marca">Mergulhando na Palavra</p>
+  <h1>{nome ? `${nome} chamou você para mergulhar.` : 'Vire um mergulhador.'}</h1>
+  <p>Leia todo dia, anote o que ficou e caminhe com a sua igreja. É de graça.</p>
+  <a class="botao" href={quem ? `/app?indicacao=${codigo}` : '/app'}>Criar minha conta</a>
+</Publica>

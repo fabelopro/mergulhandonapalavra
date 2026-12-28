@@ -8,6 +8,7 @@ import { PartilharVersiculo, type Destino } from './Biblia';
 import { Calendario } from './Calendario';
 import { metaDeHoje, type Agir } from './Livros';
 import { Icone } from './brand';
+import { Objetivos } from './Objetivos';
 
 /** Missão do dia e, depois dela, "Espalhe a Palavra". */
 export function MissaoDeHoje({ state, agir, onMission, comReflexao = false }: { state: AppState; agir: Agir; onMission: () => void; comReflexao?: boolean }) {
@@ -55,25 +56,39 @@ function LeituraDoPlano({ n, rotulo, state, agir, onLer }: { n: number; rotulo: 
   );
 }
 
-function Plano({ state, agir, onLer, onPlano }: { state: AppState; agir: Agir; onLer: (d: Destino) => void; onPlano: () => void }) {
+/** Bíblia em um ano, no Início. Sem livro em andamento, vira o destaque da tela. */
+export function PlanoNoInicio({ state, agir, onLer, onPlano, principal }: { state: AppState; agir: Agir; onLer: (d: Destino) => void; onPlano: () => void; principal: boolean }) {
   const { start, done } = state.plan;
   const hoje = hojeIso();
+  const classe = `plano${principal ? ' principal' : ''}`;
   if (!start) {
     return (
-      <section className="plano">
-        <h2>A Bíblia em um ano</h2>
-        <p>Cerca de três capítulos por dia, do Antigo e do Novo Testamento.</p>
+      <section className={classe} aria-label="A Bíblia em um ano">
+        <div>
+          <h2>A Bíblia em um ano</h2>
+          <p>Cerca de três capítulos por dia, do Antigo e do Novo Testamento. Hoje seria {leituraDoDia(1).map(nomeDoTrecho).join(' e ')}.</p>
+        </div>
         <div className="plano-acoes"><button className="btn" onClick={() => recomecar(state, agir, hoje)}>Começar hoje</button>{hoje.slice(5, 7) === '12' && <button className="btn-ghost" onClick={() => recomecar(state, agir, `${Number(hoje.slice(0, 4)) + 1}-01-01`)}>Começar em 1º de janeiro</button>}</div>
       </section>
     );
   }
-  const dia = Math.min(diaDoPlano(start), DIAS_DO_PLANO);
+  const n = diaDoPlano(start);
+  const dia = Math.min(n, DIAS_DO_PLANO);
+  const feitos = new Set(done);
+  const faltando = Array.from({ length: Math.max(0, dia - 1) }, (_, i) => i + 1).filter((d) => !feitos.has(d));
+  const lidoHoje = feitos.has(dia);
+  const capitulos = dia > 0 ? leituraDoDia(dia).reduce((t, x) => t + x.ate - x.de + 1, 0) : 0;
   return (
-    <section className="plano andando">
-      <div className="linha"><h2>A Bíblia em um ano</h2><span className="num">{done.length}/{DIAS_DO_PLANO}</span></div>
-      <div className="bar" aria-hidden="true"><i style={{ width: `${(done.length / DIAS_DO_PLANO) * 100}%` }} /></div>
-      {dia < 1 ? <p>Começa em {formatarDia(start, { day: 'numeric', month: 'long' })}.</p> : <LeituraDoPlano n={dia} rotulo={`Hoje, dia ${dia}`} state={state} agir={agir} onLer={onLer} />}
-      <div className="plano-acoes"><button className="btn-subtle" onClick={onPlano}>Abrir o calendário</button></div>
+    <section className={classe} aria-label="A Bíblia em um ano">
+      <div>
+        <div className="linha"><h2>A Bíblia em um ano</h2><span className="num">{done.length}/{DIAS_DO_PLANO}</span></div>
+        <div className="bar" aria-hidden="true"><i style={{ width: `${(done.length / DIAS_DO_PLANO) * 100}%` }} /></div>
+        {dia < 1 ? <p>Começa em {formatarDia(start, { day: 'numeric', month: 'long' }).replace(/^1 /, '1º ')}, com {leituraDoDia(1).map(nomeDoTrecho).join(' e ')}.</p>
+          : done.length >= DIAS_DO_PLANO ? <p>Você leu a Bíblia inteira.</p>
+          : <LeituraDoPlano n={dia} rotulo={lidoHoje ? 'Leitura de hoje feita' : `Hoje, ${capitulos} ${capitulos === 1 ? 'capítulo' : 'capítulos'}`} state={state} agir={agir} onLer={onLer} />}
+        {lidoHoje && dia < DIAS_DO_PLANO && <p className="amanha">Amanhã: {leituraDoDia(dia + 1).map(nomeDoTrecho).join(' e ')}</p>}
+      </div>
+      <button className="plano-pe" onClick={onPlano}><span>{faltando.length ? `${faltando.length} ${faltando.length === 1 ? 'dia' : 'dias'} para recuperar` : dia > 0 ? 'Você está em dia' : 'Ver o calendário'}</span><Icone nome="calendario" tamanho={20} /></button>
     </section>
   );
 }
@@ -93,7 +108,7 @@ export function PlanoAnual({ state, agir, onLer, onBack }: { state: AppState; ag
   const resto = atrasados.filter((d) => d !== n);
   return (
     <>
-      <header className="topo barra"><button className="icone" onClick={onBack} aria-label="Voltar para Missões"><Icone nome="volta" /></button><h1>A Bíblia em um ano</h1><span className="icone" /></header>
+      <header className="topo barra"><button className="icone" onClick={onBack} aria-label="Voltar para o Início"><Icone nome="volta" /></button><h1>A Bíblia em um ano</h1><span className="icone" /></header>
       <Calendario
         mes={mes}
         mudar={setMes}
@@ -119,7 +134,7 @@ export function PlanoAnual({ state, agir, onLer, onBack }: { state: AppState; ag
   );
 }
 
-export function Missions({ state, agir, onMission, onLer, onPlano, onBack }: { onBack: () => void; state: AppState; agir: Agir; onMission: () => void; onLer: (d: Destino) => void; onPlano: () => void }) {
+export function Missions({ state, agir, onMission, onBack }: { onBack: () => void; state: AppState; agir: Agir; onMission: () => void }) {
   const hoje = hojeIso();
   const nivel = nivelDe(state.points);
   const seq = sequencia(state.missions.map((m) => m.date), hoje);
@@ -163,10 +178,10 @@ export function Missions({ state, agir, onMission, onLer, onPlano, onBack }: { o
         </details>
       )}
 
-      <Plano state={state} agir={agir} onLer={onLer} onPlano={onPlano} />
+      {state.goals.length > 0 && <Objetivos state={state} agir={agir} />}
 
       <section className="objetivos">
-        <h2>Objetivos</h2>
+        <h2>Seu ritmo</h2>
         <div className="meta-dia">
           <p><b>{feito}</b>{total && `/${total}`}<small>{state.goal.kind === 'pages' ? 'páginas hoje' : 'por dia'}</small></p>
           <div className="bar" aria-hidden="true"><i style={{ width: `${parte * 100}%` }} /></div>
@@ -207,6 +222,7 @@ export function Missions({ state, agir, onMission, onLer, onPlano, onBack }: { o
           <li><span>Semana perfeita, sete missões de segunda a domingo</span><b>+{PONTOS.semanaPerfeita}</b></li>
           <li><span>Meta da turma na semana</span><b>+{PONTOS.turma}</b></li>
           <li><span>Livro terminado</span><b>+50</b></li>
+          <li><span>Objetivo alcançado, uma vez por mês</span><b>+{PONTOS.objetivo}</b></li>
         </ul>
         <p>A cada 7 dias seguidos você ganha um fôlego reserva. Se perder um dia, ele segura a sequência. Dá para guardar dois.</p>
       </details>

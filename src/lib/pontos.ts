@@ -4,7 +4,7 @@ import { inicioDaSemana, somarDias } from './datas';
  * Regras do jogo, usadas pelo servidor e pelas telas. A ideia é premiar a
  * constância: ler 200 páginas num dia vale o mesmo que cumprir a meta.
  */
-export const PONTOS = { missao: 10, meta: 10, espalhe: 5, plano: 5, semanaPerfeita: 30, turma: 20 } as const;
+export const PONTOS = { missao: 10, meta: 10, espalhe: 5, plano: 5, semanaPerfeita: 30, turma: 20, objetivo: 50 } as const;
 
 /** Missões por pessoa, na semana, para a turma bater a meta. */
 export const META_DA_TURMA = 5;

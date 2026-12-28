@@ -27,6 +27,8 @@ export interface Banner { id: string; title: string; image: string; target: 'nen
 export interface AppEvent { id: string; kind: 'imersao' | 'capacitacao' | 'workshop' | 'congresso' | null; cover: string | null; title: string; description: string; start: string; end: string | null; place: string; url: string; occupied: number; capacity: number | null; going: boolean }
 export interface Achievement { code: string; name: string; description: string; target: number; progress: number; points: number | null; unlocked: boolean; date: string | null; times: number }
 export interface Celebration { id: string; code: string; name: string; description: string; points: number }
+export interface GoalTarget { id: string; kind: 'livros' | 'biblia' | 'livre'; amount: number; label: string; done: number; total: number }
+export interface Goal { id: string; title: string; start: string; due: string; done: boolean; books: string[]; targets: GoalTarget[] }
 export interface VerseRef { book: string; chapter: number; verse: number }
 export interface VerseMark extends VerseRef { color: string | null; note: string }
 export interface VerseHit extends VerseRef { text: string }
@@ -65,6 +67,8 @@ export interface AppState {
   plan: { start: string | null; done: number[] };
   marks: VerseMark[];
   yearGoal: number | null;
+  /** Objetivos da pessoa. A liderança nunca vê. */
+  goals: Goal[];
   reminder: string | null;
   /** E-mail: envio ligado na hospedagem e endereço confirmado. */
   mail: { on: boolean; verified: boolean };
