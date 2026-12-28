@@ -286,16 +286,16 @@ export const acoesDoPainel: Record<string, (dados: Dados, u: Usuario) => Promise
   async clube(dados, u) {
     const c = await itemEditavel(u, 'clubs', id(dados));
     const membros = await db.linhas("SELECT p.id, p.name AS nome FROM club_members m JOIN users p ON p.id = m.user_id WHERE m.club_id = ? AND m.status = 'active' ORDER BY p.name", [c.id]);
-    return { id: c.id, nome: c.name, descricao: c.description ?? '', livro: c.book_title ?? '', autor: c.book_author ?? '', cadencia: c.cadence ?? '', dia: c.weekday, formato: c.format ?? '', vagas: c.capacity, igreja: c.church_id, status: c.status, codigo: c.invite_code, membros };
+    return { id: c.id, nome: c.name, descricao: c.description ?? '', livro: c.book_title ?? '', autor: c.book_author ?? '', cadencia: c.cadence ?? '', dia: c.weekday, formato: c.format ?? '', vagas: c.capacity, igreja: c.church_id, status: c.status, aberto: !c.is_private, codigo: c.invite_code, membros };
   },
 
   async clubeSalvar(dados, u) {
     const novo = dados.id == null;
     if (!novo) await itemEditavel(u, 'clubs', id(dados));
     const igreja = await igrejaPermitida(u, inteiroOuNulo(dados, 'igreja', 'Igreja', ID));
-    const valores: Params = [igreja, texto(dados, 'nome', 'Nome', { max: 160 }), texto(dados, 'descricao', 'Descrição', { max: 5000, obrigatorio: false }) || null, texto(dados, 'livro', 'Livro', { max: 255, obrigatorio: false }) || null, texto(dados, 'autor', 'Autor', { obrigatorio: false }) || null, dados.cadencia ? opcao(dados, 'cadencia', 'Frequência', ['semanal', 'quinzenal', 'mensal']) : null, inteiroOuNulo(dados, 'dia', 'Dia', { max: 6 }), dados.formato ? opcao(dados, 'formato', 'Formato', ['online', 'presencial', 'hibrido']) : null, inteiroOuNulo(dados, 'vagas', 'Vagas', { min: 1, max: 100_000 }), opcao(dados, 'status', 'Situação', ['open', 'closed', 'archived'])];
-    if (novo) return { id: (await db.gravar('INSERT INTO clubs (church_id, name, description, book_title, book_author, cadence, weekday, format, capacity, status, tenant_id, owner_id, invite_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [...valores, u.tenant, u.id, novoCodigo()])).id };
-    await db.gravar('UPDATE clubs SET church_id = ?, name = ?, description = ?, book_title = ?, book_author = ?, cadence = ?, weekday = ?, format = ?, capacity = ?, status = ? WHERE id = ?', [...valores, id(dados)]);
+    const valores: Params = [igreja, texto(dados, 'nome', 'Nome', { max: 160 }), texto(dados, 'descricao', 'Descrição', { max: 5000, obrigatorio: false }) || null, texto(dados, 'livro', 'Livro', { max: 255, obrigatorio: false }) || null, texto(dados, 'autor', 'Autor', { obrigatorio: false }) || null, dados.cadencia ? opcao(dados, 'cadencia', 'Frequência', ['semanal', 'quinzenal', 'mensal']) : null, inteiroOuNulo(dados, 'dia', 'Dia', { max: 6 }), dados.formato ? opcao(dados, 'formato', 'Formato', ['online', 'presencial', 'hibrido']) : null, inteiroOuNulo(dados, 'vagas', 'Vagas', { min: 1, max: 100_000 }), opcao(dados, 'status', 'Situação', ['open', 'closed', 'archived']), dados.aberto === true ? 0 : 1];
+    if (novo) return { id: (await db.gravar('INSERT INTO clubs (church_id, name, description, book_title, book_author, cadence, weekday, format, capacity, status, is_private, tenant_id, owner_id, invite_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [...valores, u.tenant, u.id, novoCodigo()])).id };
+    await db.gravar('UPDATE clubs SET church_id = ?, name = ?, description = ?, book_title = ?, book_author = ?, cadence = ?, weekday = ?, format = ?, capacity = ?, status = ?, is_private = ? WHERE id = ?', [...valores, id(dados)]);
     return { id: id(dados) };
   },
 

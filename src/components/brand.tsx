@@ -7,6 +7,8 @@ import type { Crop } from '../lib/tipos';
  */
 
 const VIDRO = { cx: 484, cy: 455, r: 232 };
+/** Em tamanho pequeno o vidro abre, para o rosto continuar reconhecível. */
+const VIDRO_ABERTO = { ...VIDRO, r: 284 };
 const PARAFUSOS = Array.from({ length: 8 }, (_, i) => {
   const angulo = ((22.5 + i * 45) * Math.PI) / 180;
   return [VIDRO.cx + 252 * Math.cos(angulo), VIDRO.cy + 252 * Math.sin(angulo)].map(Math.round);
@@ -18,17 +20,19 @@ const iniciais = (nome: string) => {
 };
 
 /** Posição da foto que cobre o vidro inteiro, com o enquadramento escolhido. */
-function encaixe(crop: Crop | null) {
+function encaixe(crop: Crop | null, vidro: typeof VIDRO) {
   const { x, y, zoom, a } = crop ?? { x: 0, y: 0, zoom: 1, a: 1 };
-  const lado = VIDRO.r * 2;
+  const lado = vidro.r * 2;
   const width = lado * zoom * Math.max(a, 1);
   const height = lado * zoom * Math.max(1 / a, 1);
-  return { width, height, x: VIDRO.cx - width / 2 + (x * (width - lado)) / 2, y: VIDRO.cy - height / 2 + (y * (height - lado)) / 2 };
+  return { width, height, x: vidro.cx - width / 2 + (x * (width - lado)) / 2, y: vidro.cy - height / 2 + (y * (height - lado)) / 2 };
 }
 
 export function Helmet({ name, photo, crop = null, size = 44, level }: { name: string; photo: string | null; crop?: Crop | null; size?: number; level?: number }) {
   const id = useId();
   const ref = (parte: string) => `url(#${id}${parte})`;
+  const vidro = size < 110 ? VIDRO_ABERTO : VIDRO;
+  const abertura = vidro.r / VIDRO.r;
   return (
     <span className="helmet" style={{ width: size }} role="img" aria-label={name}>
       <svg viewBox="62 55 844 800" width={size} aria-hidden="true">
@@ -47,7 +51,7 @@ export function Helmet({ name, photo, crop = null, size = 44, level }: { name: s
             <stop offset="0.45" stopColor="#ccd5e4" />
             <stop offset="1" stopColor="#97a6bf" />
           </linearGradient>
-          <clipPath id={`${id}vidro`}><circle {...VIDRO} /></clipPath>
+          <clipPath id={`${id}vidro`}><circle {...vidro} /></clipPath>
         </defs>
         <circle cx="484" cy="455" r="400" fill={ref('casco')} />
         <ellipse cx="342" cy="214" rx="146" ry="74" transform="rotate(-24 342 214)" fill="#fff" opacity="0.24" />
@@ -57,16 +61,16 @@ export function Helmet({ name, photo, crop = null, size = 44, level }: { name: s
             <circle cx={x + 55} cy="455" r="28" fill="#74869f" />
           </g>
         ))}
-        <circle cx="484" cy="455" r="272" fill={ref('aro')} />
-        {size >= 80 && PARAFUSOS.map(([x, y]) => <circle key={`${x}-${y}`} cx={x} cy={y} r="11" fill="var(--aro-sombra)" />)}
+        <circle cx="484" cy="455" r={vidro.r + (vidro === VIDRO ? 40 : 36)} fill={ref('aro')} />
+        {vidro === VIDRO && PARAFUSOS.map(([x, y]) => <circle key={`${x}-${y}`} cx={x} cy={y} r="11" fill="var(--aro-sombra)" />)}
         <g clipPath={ref('vidro')}>
-          <circle {...VIDRO} fill="#eaf1ff" />
+          <circle {...vidro} fill="#eaf1ff" />
           {photo ? (
-            <image href={photo} {...encaixe(crop)} preserveAspectRatio="xMidYMid slice" />
+            <image href={photo} {...encaixe(crop, vidro)} preserveAspectRatio="xMidYMid slice" />
           ) : (
-            <text x="484" y="464" textAnchor="middle" dominantBaseline="central" fontSize={iniciais(name).length > 1 ? 190 : 230} fontWeight="800" fill="#071a3a">{iniciais(name)}</text>
+            <text x="484" y="464" textAnchor="middle" dominantBaseline="central" fontSize={(iniciais(name).length > 1 ? 190 : 230) * abertura} fontWeight="800" fill="#071a3a">{iniciais(name)}</text>
           )}
-          <ellipse cx="372" cy="300" rx="150" ry="62" transform="rotate(-28 372 300)" fill="#fff" opacity="0.18" />
+          <ellipse cx="372" cy="300" rx="150" ry="62" transform="rotate(-28 372 300)" fill="#fff" opacity={photo && vidro !== VIDRO ? 0 : 0.18} />
         </g>
       </svg>
       {level != null && <span className="helmet-level">{level}</span>}
@@ -74,12 +78,14 @@ export function Helmet({ name, photo, crop = null, size = 44, level }: { name: s
   );
 }
 
+export const MESTRE = { src: '/marca/mestre-alta.webp', width: 704, height: 1082 };
+
 /** O Mestre na água. A arte termina nas pernas, então a base sempre fica na borda da cena. */
 export function Mestre({ altura = 220, children }: { altura?: number; children?: React.ReactNode }) {
   return (
     <div className="agua" style={{ height: altura }}>
       <i /><i /><i /><i /><i />
-      <img src="/marca/mestre.webp" alt="Mestre Mergulhador acenando, com a Bíblia na mão" width={526} height={811} />
+      <img {...MESTRE} alt="Mestre Mergulhador acenando, com a Bíblia na mão" />
       {children}
     </div>
   );

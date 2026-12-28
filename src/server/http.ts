@@ -9,7 +9,7 @@ export class Erro extends Error {
 
 export type Dados = Record<string, unknown>;
 
-const TAMANHO_MAXIMO = 400_000;
+const TAMANHO_MAXIMO = 1_100_000;
 
 export const responder = (corpo: unknown, status = 200) => Response.json(corpo, { status, headers: { 'Cache-Control': 'no-store' } });
 

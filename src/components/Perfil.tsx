@@ -9,7 +9,7 @@ import type { Agir } from './Livros';
 const limitar = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 
 /** Foto no vidro do escafandro: arrastar, zoom, trocar e remover. Salva sozinho. */
-export function FotoNoEscafandro({ user, agir, tamanho = 200, level }: { user: AppState['user']; agir: Agir; tamanho?: number; level?: number }) {
+export function FotoNoEscafandro({ user, agir, tamanho = 224, level }: { user: AppState['user']; agir: Agir; tamanho?: number; level?: number }) {
   const arquivo = useRef<HTMLInputElement>(null);
   const [crop, setCrop] = useState<Crop>(user.crop ?? { x: 0, y: 0, zoom: 1, a: 1 });
   const [aviso, setAviso] = useState('');
@@ -61,7 +61,7 @@ export function FotoNoEscafandro({ user, agir, tamanho = 200, level }: { user: A
         const f = e.target.files?.[0];
         e.target.value = '';
         if (!f) return;
-        const r = await reduzirImagem(f, 720);
+        const r = await reduzirImagem(f, 1400);
         setAviso(r ? '' : 'Não deu certo abrir esta imagem. Tente outra.');
         if (!r) return;
         clearTimeout(espera.current);

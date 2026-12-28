@@ -24,6 +24,7 @@ function seedState(): AppState {
       { id: 'clube-celula', name: 'Clube da célula', book: 'Célula forte', cadence: 'Segundas · online', occupied: 1, capacity: null, members: [{ name: 'Fabio', photo: null, crop: null }] },
       { id: 'clube-negocios', name: 'Clube de negócios', book: 'Estratégia e gestão', cadence: 'Quinzenal · híbrido', occupied: 1, capacity: 20, members: [{ name: 'Fabio', photo: null, crop: null }] },
     ],
+    openClubs: [],
     courses: [],
     messages: [],
     missions: [{ date: somarDias(hoje, -2), done: true }, { date: somarDias(hoje, -1), done: true }],

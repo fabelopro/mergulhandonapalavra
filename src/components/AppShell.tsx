@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import '../styles/app.css';
-import { BookCover, Helmet, Icone, Mestre } from './brand';
+import { BookCover, Helmet, Icone, MESTRE, Mestre } from './brand';
 import { BoasVindas } from './BoasVindas';
 import { BookDetail, BookForm, Library, metaDeHoje, Sessions, type Agir } from './Livros';
 import { Profile } from './Perfil';
 import { aplicarLocal, loadState, saveState, levelOf, SESSION_KEY } from '../lib/store';
-import type { AppState, Course } from '../lib/tipos';
+import type { AppState, Course, OpenClub } from '../lib/tipos';
 import { api, aplicarTema, temaSalvo } from '../lib/api';
 import { formatarDia, hojeIso, inicioDaSemana, somarDias } from '../lib/datas';
 import { versoDoDia } from '../lib/versiculos';
@@ -128,7 +128,7 @@ export default function AppShell({ modo, convite }: { modo: 'demo' | 'servidor';
   if (!state.welcomed) return <><BoasVindas state={state} agir={agir} onFim={(livro) => setView(livro ? { kind: 'add-book' } : { kind: 'tab', tab: 'inicio' })} />{aviso && <p className="toast" role="alert">{aviso}</p>}</>;
 
   const tab: Tab = view.kind === 'tab' ? view.tab : ['book', 'add-book', 'edit-book', 'sessions'].includes(view.kind) ? 'biblioteca' : view.kind === 'course' ? 'clube' : 'inicio';
-  const go = (t: Tab) => setView({ kind: 'tab', tab: t });
+  const go = (t: Tab) => { setView({ kind: 'tab', tab: t }); window.scrollTo(0, 0); };
 
   const completeMission = async () => {
     if (state.missions.some((m) => m.date === hojeIso())) return;
@@ -136,7 +136,7 @@ export default function AppShell({ modo, convite }: { modo: 'demo' | 'servidor';
   };
 
   return (
-    <div className="app-wrap">
+    <div className={`app-wrap${view.kind === 'tab' && tab === 'inicio' ? ' amplo' : ''}`}>
       {demo && <p className="demo-tag">Demonstração: os dados ficam só neste aparelho.</p>}
       {view.kind === 'tab' && view.tab === 'inicio' && (
         <Home
@@ -144,7 +144,9 @@ export default function AppShell({ modo, convite }: { modo: 'demo' | 'servidor';
           onProfile={() => setView({ kind: 'profile' })}
           onMessages={() => setView({ kind: 'messages' })}
           onBook={(id) => setView({ kind: 'book', id })}
+          onAdd={() => setView({ kind: 'add-book' })}
           onClub={() => go('clube')}
+          onEnterClub={(id) => agir('clubeParticipar', { clube: id })}
           onLibrary={() => go('biblioteca')}
           onMission={completeMission}
         />
@@ -221,27 +223,15 @@ export default function AppShell({ modo, convite }: { modo: 'demo' | 'servidor';
   );
 }
 
-function MissionCard({ state, onMission }: { state: AppState; onMission: () => void }) {
+function MissaoDeHoje({ state, onMission }: { state: AppState; onMission: () => void }) {
   const verso = versoDoDia(hojeIso());
   const done = state.missions.some((m) => m.date === hojeIso() && m.done);
   return (
-    <section className="card mission" aria-label="Missão de hoje">
-      <div>
-        <p className="eyebrow">Missão de hoje</p>
-        <p className="verse">“{verso.text}”</p>
-        <p className="ref">{verso.reference}</p>
-      </div>
-      <div className="side">
-        <span className="mark mark-gold">+1</span>
-        <div>
-          {done ? (
-            <span className="done-tag">Feita</span>
-          ) : (
-            <button className="btn-subtle" onClick={onMission}>
-              Li hoje
-            </button>
-          )}
-        </div>
+    <section className={`palavra${done ? ' feita' : ''}`} aria-label="Missão de hoje">
+      <blockquote>{verso.text}</blockquote>
+      <div className="linha">
+        <cite>{verso.reference}</cite>
+        {done ? <span className="done-tag"><Icone nome="certo" tamanho={18} /> Missão feita</span> : <button className="btn-ouro" onClick={onMission}>Li hoje <b>+1</b></button>}
       </div>
     </section>
   );
@@ -252,7 +242,9 @@ function Home({
   onProfile,
   onMessages,
   onBook,
+  onAdd,
   onClub,
+  onEnterClub,
   onLibrary,
   onMission,
 }: {
@@ -260,21 +252,24 @@ function Home({
   onProfile: () => void;
   onMessages: () => void;
   onBook: (id: string) => void;
+  onAdd: () => void;
   onClub: () => void;
+  onEnterClub: (id: string) => Promise<unknown>;
   onLibrary: () => void;
   onMission: () => void;
 }) {
   const current = state.books.find((b) => b.status === 'Em jornada');
+  const espera = state.books.filter((b) => b.status === 'Na fila' || b.status === 'Pausado').slice(0, 3);
   const novas = state.messages.filter((m) => !m.read).length;
   return (
-    <>
+    <div className="inicio">
       <header className="home-head">
         <button className="avatar-btn" onClick={onProfile} aria-label="Meu perfil">
-          <Helmet {...state.user} size={60} level={levelOf(state.points)} />
+          <Helmet {...state.user} size={84} level={levelOf(state.points)} />
         </button>
         <div className="who">
-          <p className="hello">Olá, {state.user.name}</p>
-          <p className="date">{formatarDia(hojeIso())}</p>
+          <h1 className="hello">Olá, {state.user.name.split(' ')[0]}</h1>
+          <p className="date">{formatarDia(hojeIso()).replace('-feira', '')}{state.points > 0 && <> · <b>{state.points} {state.points === 1 ? 'pt' : 'pts'}</b></>}</p>
         </div>
         {state.messages.length > 0 && (
           <button className="bell" onClick={onMessages} aria-label={novas ? `Mensagens, ${novas} novas` : 'Mensagens'}>
@@ -284,65 +279,77 @@ function Home({
             {novas > 0 && <span>{novas}</span>}
           </button>
         )}
-        <span className="mark">{state.points} {state.points === 1 ? 'pt' : 'pts'}</span>
       </header>
 
       {current ? (
-        <section className="hero" aria-label="Onde você parou">
-          <p className="eyebrow">Onde você parou</p>
-          <div className="hero-row">
-            <BookCover {...current} large />
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <h2>{current.title}</h2>
-              <p className="author">{current.author}</p>
-              <span className="mark">
-                {current.currentPage}/{current.totalPages}
-              </span>
-              <div className="bar" style={{ marginTop: 12 }} aria-hidden="true">
-                <i style={{ width: `${Math.min(100, (current.currentPage / current.totalPages) * 100)}%` }} />
-              </div>
-            </div>
+        <section className="hero lendo" aria-label="Onde você parou">
+          <BookCover {...current} large />
+          <div className="hero-texto">
+            <h2>{current.title}</h2>
+            <p className="author">{current.author}</p>
           </div>
-          <button className="btn" onClick={() => onBook(current.id)}>
-            Continuar leitura
-          </button>
+          <div className="hero-pe">
+            <p className="parou"><b>{current.currentPage}</b>/{current.totalPages}</p>
+            <button className="btn" onClick={() => onBook(current.id)}>Continuar</button>
+          </div>
+          <i className="mare" style={{ width: `${Math.min(100, (current.currentPage / current.totalPages) * 100)}%` }} aria-hidden="true" />
+        </section>
+      ) : espera.length > 0 ? (
+        <section className="hero escolha">
+          <h2>Qual vem agora?</h2>
+          <div className="estante">
+            {espera.map((b) => <button key={b.id} onClick={() => onBook(b.id)} aria-label={`${b.title}, ${b.author}`}><BookCover {...b} large /></button>)}
+          </div>
+          <button className="hero-link" onClick={onLibrary}>Ver a Biblioteca</button>
         </section>
       ) : (
-        <section className="card empty">
-          <h2>Nenhum livro em jornada</h2>
-          <p>Escolha o próximo e continue de onde parar.</p>
-          <button className="btn" onClick={onLibrary}>Abrir a Biblioteca</button>
+        <section className="hero mergulho">
+          <div>
+            <h2>Escolha o livro do próximo mergulho</h2>
+            <button className="btn" onClick={onAdd}>Adicionar livro</button>
+          </div>
+          <img src={MESTRE.src} alt="" width={MESTRE.width} height={MESTRE.height} />
         </section>
       )}
 
-      <MissionCard state={state} onMission={onMission} />
+      <MissaoDeHoje state={state} onMission={onMission} />
 
-      <h2 className="block">Seus clubes</h2>
-      {state.clubs.length === 0 ? (
-        <section className="card empty">
-          <p>Entre num clube pelo convite da sua turma.</p>
-          <button className="btn-ghost" onClick={onClub}>Tenho um convite</button>
-        </section>
-      ) : (
-        <div className={`carousel${state.clubs.length === 1 ? ' single' : ''}`}>
+      {state.clubs.length > 0 ? (
+        <section className="turmas">
+          <h2>{state.clubs.length === 1 ? 'Seu clube' : 'Seus clubes'}</h2>
           {state.clubs.map((club) => (
-            <button key={club.id} className="card club-card" onClick={onClub}>
-              <h3>{club.name}</h3>
-              <p>
-                {club.book}
-                <br />
-                {club.cadence}
-              </p>
-              <span className="row">
-                <span className="mark">
-                  {club.capacity ? `${club.occupied}/${club.capacity}` : club.occupied}
-                </span>
-              </span>
+            <button key={club.id} className="turma" onClick={onClub}>
+              <span><strong>{club.name}</strong><small>{[club.book, club.cadence].filter(Boolean).join(' · ')}</small></span>
+              <span className="fila">{club.members.slice(0, 4).map((m, i) => <Helmet key={i} {...m} size={44} />)}{club.occupied > 4 && <b>+{club.occupied - 4}</b>}</span>
             </button>
           ))}
-        </div>
+        </section>
+      ) : state.openClubs.length > 0 && (
+        <section className="turmas">
+          <h2>Clubes abertos</h2>
+          <ClubesAbertos clubes={state.openClubs} onEntrar={onEnterClub} />
+        </section>
       )}
-    </>
+    </div>
+  );
+}
+
+function ClubesAbertos({ clubes, onEntrar }: { clubes: OpenClub[]; onEntrar: (id: string) => Promise<unknown> }) {
+  const [indo, setIndo] = useState('');
+  return (
+    <div className="abertos">
+      {clubes.map((c) => (
+        <article key={c.id}>
+          <h3>{c.name}</h3>
+          {c.book && <p className="lendo-agora">Lendo {c.book}</p>}
+          {c.description && <p>{c.description}</p>}
+          <footer>
+            <small>{[c.cadence, c.capacity ? `${c.occupied}/${c.capacity}` : null].filter(Boolean).join(' · ')}</small>
+            <button className="btn-ghost" disabled={Boolean(indo)} onClick={async () => { setIndo(c.id); await onEntrar(c.id); setIndo(''); }}>Participar</button>
+          </footer>
+        </article>
+      ))}
+    </div>
   );
 }
 
@@ -423,55 +430,69 @@ const vagas = (item: { occupied: number; capacity: number | null }) => (item.cap
 
 function Club({ state, agir, onCourse }: { state: AppState; agir: Agir; onCourse: (id: string) => void }) {
   const [codigo, setCodigo] = useState('');
+  const sozinho = state.clubs.length === 0;
+  const convite = (
+    <form
+      className="convite-form"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (codigo.trim() && (await agir('clubeEntrar', { codigo }))) setCodigo('');
+      }}
+    >
+      <label className="field">
+        <span>Código do convite</span>
+        <input value={codigo} onChange={(e) => setCodigo(e.target.value.toUpperCase())} autoCapitalize="characters" autoComplete="off" />
+      </label>
+      <button className="btn-ghost" type="submit">Entrar</button>
+    </form>
+  );
   return (
     <>
       <h1 className="screen">Clube</h1>
-      {state.clubs.length === 0 && <section className="card empty"><h2>Entre numa turma</h2><p>Peça o código ao seu líder e leia junto.</p></section>}
       {state.clubs.map((club) => (
-        <section className="card" key={club.id} style={{ marginBottom: 14 }} aria-label={club.name}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'start' }}>
-            <div>
-              <h3 style={{ margin: '0 0 4px', fontSize: 17 }}>{club.name}</h3>
-              <p className="muted" style={{ margin: 0 }}>{[club.book, club.cadence].filter(Boolean).join(' · ')}</p>
-            </div>
-            <span className="mark">{vagas(club)}</span>
-          </div>
+        <section className="formatura" key={club.id} aria-label={club.name}>
+          <h2>{club.name}</h2>
+          <p>{[club.book, club.cadence].filter(Boolean).join(' · ')}</p>
           <div className="formacao">
-            {club.members.slice(0, 10).map((m, i) => <Helmet key={i} {...m} size={48} />)}
-            {club.members.length > 10 && <span className="num">+{club.members.length - 10}</span>}
+            {club.members.slice(0, 11).map((m, i) => <Helmet key={i} {...m} size={56} />)}
+            {club.members.length > 11 && <span className="num">+{club.members.length - 11}</span>}
           </div>
+          {club.capacity && <small className="num">{vagas(club)}</small>}
         </section>
       ))}
-      <form
-        className="card convite-form"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (codigo.trim() && (await agir('clubeEntrar', { codigo }))) setCodigo('');
-        }}
-      >
-        <label className="field">
-          <span>Código do convite</span>
-          <input value={codigo} onChange={(e) => setCodigo(e.target.value.toUpperCase())} autoCapitalize="characters" autoComplete="off" />
-        </label>
-        <button className="btn-ghost" type="submit">Entrar na turma</button>
-      </form>
 
-      <h2 className="block">Aprender</h2>
-      {state.courses.length === 0 && <section className="card empty"><p style={{ margin: 0 }}>Nenhum curso aberto agora.</p></section>}
-      {state.courses.map((c) => {
-        const feitas = c.lessons.filter((l) => l.done).length;
-        return (
-          <button key={c.id} className="card book-row" onClick={() => onCourse(c.id)}>
-            <span className="grow">
-              <span className="status">{c.enrolled ? 'Inscrito' : 'Curso'}</span>
-              <h3>{c.title}</h3>
-              {c.detail && <p className="author">{c.detail}</p>}
-              {c.enrolled && c.lessons.length > 0 && <span className="bar" aria-hidden="true"><i style={{ width: `${(feitas / c.lessons.length) * 100}%` }} /></span>}
-            </span>
-            <span className="mark">{c.enrolled && c.lessons.length > 0 ? `${feitas}/${c.lessons.length}` : vagas(c)}</span>
-          </button>
-        );
-      })}
+      {state.openClubs.length > 0 && (
+        <section className="turmas">
+          <h2>{sozinho ? 'Clubes abertos' : 'Outros clubes abertos'}</h2>
+          <ClubesAbertos clubes={state.openClubs} onEntrar={(id) => agir('clubeParticipar', { clube: id })} />
+        </section>
+      )}
+
+      {sozinho && state.openClubs.length === 0 ? (
+        <section className="chegada"><Mestre altura={210} /><h2>Entre na sua turma</h2>{convite}</section>
+      ) : (
+        <details className="convite"><summary>Tenho um convite</summary>{convite}</details>
+      )}
+
+      {state.courses.length > 0 && (
+        <section className="turmas">
+          <h2>Aprender</h2>
+          {state.courses.map((c) => {
+            const feitas = c.lessons.filter((l) => l.done).length;
+            const comAulas = c.enrolled && c.lessons.length > 0;
+            return (
+              <button key={c.id} className="turma" onClick={() => onCourse(c.id)}>
+                <span>
+                  <strong>{c.title}</strong>
+                  <small>{[c.detail, comAulas ? null : c.enrolled ? 'Inscrito' : null].filter(Boolean).join(' · ')}</small>
+                  {comAulas && <span className="bar" aria-hidden="true"><i style={{ width: `${(feitas / c.lessons.length) * 100}%` }} /></span>}
+                </span>
+                <b className="num">{comAulas ? `${feitas}/${c.lessons.length}` : vagas(c)}</b>
+              </button>
+            );
+          })}
+        </section>
+      )}
     </>
   );
 }
@@ -537,75 +558,48 @@ function Missions({ state, onMission }: { state: AppState; onMission: () => void
     { name: 'Livro concluído', unlocked: state.books.some((b) => b.status === 'Concluído'), progress: `${state.books.filter((b) => b.status === 'Concluído').length}/1` },
     { name: 'No clube', unlocked: state.clubs.length > 0, progress: `${Math.min(state.clubs.length, 1)}/1` },
   ];
+  const parte = Math.min(1, (state.goal.kind === 'pages' ? state.goal.todayPages : state.goal.todayMinutes) / Math.max(1, state.goal.value));
+  const [feito, total] = goalMark.split('/');
   return (
     <>
       <h1 className="screen">Missões</h1>
+      <MissaoDeHoje state={state} onMission={onMission} />
 
-      <h2 className="block" style={{ marginTop: 0 }}>Hoje</h2>
-      <MissionCard state={state} onMission={onMission} />
+      {last && (
+        <p className="ultima">
+          <span className="capitular">{formatarDia(last.date)}</span>
+          {last.done ? <span className="done-tag"><Icone nome="certo" tamanho={18} /> +1</span> : <span className="muted">Não feita</span>}
+        </p>
+      )}
 
-      <h2 className="block">Última missão</h2>
-      <section className="card">
-        {last ? (
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span className="capitular" style={{ display: 'block' }}>{formatarDia(last.date)}</span>
-            {last.done ? <span className="done-tag">Feita · +1</span> : <span className="muted">Não feita</span>}
-          </div>
-        ) : (
-          <p className="muted" style={{ margin: 0 }}>A de hoje é a primeira.</p>
-        )}
-      </section>
-
-      <h2 className="block">Objetivos</h2>
-      <section className="card">
-        <div className="obj">
-          <div className="grow">
-            <p>Meta de hoje</p>
-            <div className="bar" aria-hidden="true">
-              <i
-                style={{
-                  width: `${Math.min(100, (state.goal.todayPages / Math.max(1, state.goal.value)) * 100)}%`,
-                }}
-              />
-            </div>
-          </div>
-          <span className="mark">{goalMark}</span>
+      <section className="objetivos">
+        <h2>Objetivos</h2>
+        <div className="meta-dia">
+          <p><b>{feito}</b>{total && `/${total}`}<small>{state.goal.kind === 'pages' ? 'páginas hoje' : 'por dia'}</small></p>
+          <div className="bar" aria-hidden="true"><i style={{ width: `${parte * 100}%` }} /></div>
         </div>
-        <div className="obj">
-          <div className="grow">
-            <p>Semana</p>
-            <div className="bar" aria-hidden="true">
-              <i style={{ width: `${(Math.min(weekDone, 7) / 7) * 100}%` }} />
-            </div>
-          </div>
-          <span className="mark">{Math.min(weekDone, 7)}/7</span>
+        <div className="semana">
+          <p>Semana <span className="num">{weekDone}/7</span></p>
+          <ol aria-hidden="true">{Array.from({ length: 7 }, (_, i) => somarDias(segunda, i)).map((d, i) => <li key={d} className={diasFeitos.has(d) ? 'feito' : d === today ? 'hoje' : ''}>{'STQQSSD'[i]}</li>)}</ol>
         </div>
-        <div className="obj">
-          <div className="grow">
-            <p>Nível {level}</p>
-            <div className="bar" aria-hidden="true">
-              <i style={{ width: `${((state.points % 50) / 50) * 100}%` }} />
-            </div>
-          </div>
-          <span className="mark">{state.points % 50}/50</span>
+        <div className="semana">
+          <p>Nível {level} <span className="num">{state.points % 50}/50</span></p>
+          <div className="bar" aria-hidden="true"><i style={{ width: `${((state.points % 50) / 50) * 100}%` }} /></div>
         </div>
       </section>
 
-      <h2 className="block">Conquistas</h2>
-      <section className="card">
-        {achievements.map((a) => (
-          <div className={`ach${a.unlocked ? ' unlocked' : ''}`} key={a.name}>
-            <span className="medal" aria-hidden="true">
-              {a.unlocked ? <Icone nome="certo" tamanho={20} /> : null}
-            </span>
-            <div style={{ flex: 1 }}>
-              <p>{a.name}</p>
-              <small>{a.unlocked ? 'Conquistada' : a.progress}</small>
-            </div>
-          </div>
-        ))}
+      <section className="medalhas">
+        <h2>Conquistas</h2>
+        <ul>
+          {achievements.map((a) => (
+            <li className={a.unlocked ? 'ganha' : ''} key={a.name}>
+              <span aria-hidden="true">{a.unlocked ? <Icone nome="certo" tamanho={26} /> : a.progress}</span>
+              {a.name}
+              <span className="sr">{a.unlocked ? 'Conquistada' : a.progress}</span>
+            </li>
+          ))}
+        </ul>
       </section>
     </>
   );
 }
-

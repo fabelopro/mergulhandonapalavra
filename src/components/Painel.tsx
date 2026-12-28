@@ -455,7 +455,7 @@ function Clubes(comum: Comum) {
 
 function Clube({ id, base, master, avisar, trocar, aoMudar }: Comum & { id: number | 'novo'; trocar: (id: number | null) => void; aoMudar: () => void }) {
   const novo = id === 'novo';
-  const [c, setC] = useState<any>(novo ? { status: 'open', membros: [] } : null);
+  const [c, setC] = useState<any>(novo ? { status: 'open', aberto: true, membros: [] } : null);
   const [erro, setErro] = useState('');
   const abrir = () => painel('clube', { id }).then(setC, (e) => setErro(e.message));
   useEffect(() => { if (!novo) void abrir(); }, []);
@@ -471,7 +471,7 @@ function Clube({ id, base, master, avisar, trocar, aoMudar }: Comum & { id: numb
           )}
           {c.membros.length > 0 && <section className="resumo-pessoa"><h3>Membros</h3><ul>{c.membros.map((m: any) => <li key={m.id}>{m.nome}<button className="btn-subtle perigo" onClick={() => confirm(`Remover ${m.nome} da turma?`) && agir('clubeRemoverMembro', { pessoa: m.id })}>Remover</button></li>)}</ul></section>}
           <h3>{novo ? '' : 'Dados do clube'}</h3>
-          <Formulario botao={novo ? 'Criar clube' : 'Salvar clube'} enviar={async (d) => { const r = await painel('clubeSalvar', { ...d, id: novo ? null : id }); aoMudar(); avisar('Salvo.'); if (novo) trocar(r.id); else await abrir(); }}>
+          <Formulario botao={novo ? 'Criar clube' : 'Salvar clube'} enviar={async (d) => { const r = await painel('clubeSalvar', { ...d, aberto: d.aberto === 'on', id: novo ? null : id }); aoMudar(); avisar('Salvo.'); if (novo) trocar(r.id); else await abrir(); }}>
             <Campo rotulo="Nome" name="nome" defaultValue={c.nome} required maxLength={160} />
             <div className="lado"><Campo rotulo="Livro" name="livro" defaultValue={c.livro} maxLength={255} /><Campo rotulo="Autor" name="autor" defaultValue={c.autor} maxLength={180} /></div>
             <label className="field"><span>Descrição</span><textarea name="descricao" rows={3} defaultValue={c.descricao} /></label>
@@ -483,6 +483,7 @@ function Clube({ id, base, master, avisar, trocar, aoMudar }: Comum & { id: numb
               <Campo rotulo="Vagas" name="vagas" type="number" min={1} defaultValue={c.vagas ?? ''} placeholder="Sem limite" />
             </div>
             <Escolha rotulo="Situação" name="status" defaultValue={c.status} opcoes={[['open', 'Aberto'], ['closed', 'Encerrado para novos'], ['archived', 'Arquivado']]} />
+            <label className="check"><input type="checkbox" name="aberto" defaultChecked={c.aberto} /><span>Mostrar no app para os alunos da igreja, que entram sem convite.</span></label>
           </Formulario>
         </>
       )}

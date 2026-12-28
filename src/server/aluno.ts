@@ -25,11 +25,14 @@ function lerJson(valor: unknown): any {
     return valor;
   }
 }
+/** Clube que o líder abriu para a igreja. Parâmetros: igreja e papel da pessoa. */
+export const CLUBE_ABERTO = "c.status = 'open' AND c.is_private = 0 AND (c.church_id IS NULL OR c.church_id = ? OR ? = 'master')";
+
 const urlDaFoto = (id: number, versao: number | null) => (versao ? `/api/foto/${id}?v=${versao}` : null);
 
 export async function estadoDoAluno(u: Usuario): Promise<AppState> {
   const hoje = hojeIso();
-  const [conta, livros, notas, metas, lido, missoes, clubes, membros, cursos, aulas, mensagens, ajustes, leituras] = await Promise.all([
+  const [conta, livros, notas, metas, lido, missoes, clubes, abertos, membros, cursos, aulas, mensagens, ajustes, leituras] = await Promise.all([
     db.uma('SELECT u.name, u.email, u.role, u.total_points, u.avatar_crop, c.name AS igreja, c.city, UNIX_TIMESTAMP(p.updated_at) AS foto FROM users u LEFT JOIN churches c ON c.id = u.church_id LEFT JOIN user_photos p ON p.user_id = u.id WHERE u.id = ?', [u.id]),
     db.linhas('SELECT b.*, UNIX_TIMESTAMP(c.updated_at) AS capa FROM user_books b LEFT JOIN book_covers c ON c.user_book_id = b.id WHERE b.user_id = ? ORDER BY b.updated_at DESC, b.id DESC', [u.id]),
     db.linhas('SELECT id, user_book_id, page, body, DATE(CONVERT_TZ(created_at, "+00:00", "-03:00")) AS dia FROM book_notes WHERE user_id = ? ORDER BY id', [u.id]),
@@ -37,7 +40,13 @@ export async function estadoDoAluno(u: Usuario): Promise<AppState> {
     db.uma('SELECT COALESCE(SUM(pages_read), 0) AS paginas, COALESCE(SUM(minutes), 0) AS minutos FROM reading_logs WHERE user_id = ? AND logged_on = ?', [u.id, hoje]),
     db.linhas('SELECT m.mission_date AS dia FROM mission_completions c JOIN daily_missions m ON m.id = c.mission_id WHERE c.user_id = ? ORDER BY m.mission_date DESC LIMIT 60', [u.id]),
     db.linhas("SELECT c.* FROM club_members m JOIN clubs c ON c.id = m.club_id WHERE m.user_id = ? AND m.status = 'active' AND c.status <> 'archived' ORDER BY c.name", [u.id]),
-    db.linhas("SELECT m.club_id, u.id, u.name, u.avatar_crop, UNIX_TIMESTAMP(p.updated_at) AS foto FROM club_members eu JOIN club_members m ON m.club_id = eu.club_id AND m.status = 'active' JOIN users u ON u.id = m.user_id LEFT JOIN user_photos p ON p.user_id = u.id WHERE eu.user_id = ? AND eu.status = 'active' ORDER BY m.id", [u.id]),
+    db.linhas(
+      `SELECT c.*, (SELECT COUNT(*) FROM club_members m WHERE m.club_id = c.id AND m.status = 'active') AS ocupadas FROM clubs c
+       WHERE c.tenant_id = ? AND ${CLUBE_ABERTO} AND NOT EXISTS (SELECT 1 FROM club_members eu WHERE eu.club_id = c.id AND eu.user_id = ? AND eu.status IN ('active','removed'))
+       HAVING c.capacity IS NULL OR ocupadas < c.capacity ORDER BY c.name LIMIT 20`,
+      [u.tenant, u.igreja, u.papel, u.id],
+    ),
+    db.linhas("SELECT m.club_id, u.id, u.name, u.avatar_crop, UNIX_TIMESTAMP(p.updated_at) AS foto FROM club_members eu JOIN club_members m ON m.club_id = eu.club_id AND m.status = 'active' JOIN users u ON u.id = m.user_id LEFT JOIN user_photos p ON p.user_id = u.id WHERE eu.user_id = ? AND eu.status = 'active' ORDER BY m.user_id = eu.user_id DESC, m.id", [u.id]),
     db.linhas(
       `SELECT c.*, eu.id IS NOT NULL AS inscrito, (SELECT COUNT(*) FROM enrollments e WHERE e.course_id = c.id AND e.status IN ('enrolled','attended')) AS ocupadas
        FROM courses c LEFT JOIN enrollments eu ON eu.course_id = c.id AND eu.user_id = ? AND eu.status IN ('enrolled','attended')
@@ -69,6 +78,7 @@ export async function estadoDoAluno(u: Usuario): Promise<AppState> {
       const turma = membros.filter((m) => m.club_id === c.id).map((m) => ({ name: m.name as string, photo: urlDaFoto(m.id, m.foto), crop: lerJson(m.avatar_crop) as Crop | null }));
       return { id: String(c.id), name: c.name, book: c.book_title ?? '', cadence: encontroDoClube(c), occupied: turma.length, capacity: c.capacity, members: turma };
     }),
+    openClubs: abertos.map((c) => ({ id: String(c.id), name: c.name, description: c.description ?? '', book: c.book_title ?? '', cadence: encontroDoClube(c), occupied: c.ocupadas, capacity: c.capacity })),
     courses: cursos.map((c) => ({
       id: String(c.id), title: c.title, description: c.description ?? '', occupied: c.ocupadas, capacity: c.capacity, enrolled: Boolean(c.inscrito),
       detail: [c.starts_at ? `Começa em ${c.starts_at.slice(8, 10)}/${c.starts_at.slice(5, 7)}` : null, c.format ? FORMATOS[c.format] : null].filter(Boolean).join(' · '),
@@ -94,7 +104,7 @@ async function creditar(tx: Consulta, u: Usuario, origem: string, pontos: number
 function lerJpeg(valor: unknown): Buffer {
   const [, base64] = String(valor ?? '').match(/^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/) ?? [];
   const imagem = Buffer.from(base64 ?? '', 'base64');
-  if (imagem.length < 100 || imagem.length > 280_000 || imagem.readUIntBE(0, 3) !== 0xffd8ff) throw new Erro('Foto inválida. Tente outra imagem.');
+  if (imagem.length < 100 || imagem.length > 760_000 || imagem.readUIntBE(0, 3) !== 0xffd8ff) throw new Erro('Foto inválida. Tente outra imagem.');
   return imagem;
 }
 
@@ -241,6 +251,12 @@ export const acoesDoAluno: Record<string, (dados: Dados, u: Usuario) => Promise<
   },
 
   clubeEntrar: (dados, u) => entrarNoClube(u, texto(dados, 'codigo', 'Código do convite', { max: 40 })),
+
+  async clubeParticipar(dados, u) {
+    const clube = await db.uma(`SELECT c.invite_code FROM clubs c WHERE c.id = ? AND c.tenant_id = ? AND ${CLUBE_ABERTO} AND NOT EXISTS (SELECT 1 FROM club_members eu WHERE eu.club_id = c.id AND eu.user_id = ? AND eu.status = 'removed')`, [inteiro(dados, 'clube', 'Clube', ID), u.tenant, u.igreja, u.papel, u.id]);
+    if (!clube) throw new Erro('Este clube não está aberto para você.', 404);
+    await entrarNoClube(u, clube.invite_code);
+  },
 
   async cursoInscrever(dados, u) {
     await transacao(async (tx) => {

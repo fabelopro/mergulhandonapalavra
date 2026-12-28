@@ -205,7 +205,7 @@ export function BookForm({ livro, agir, onDone, onBack, onDeleted }: { livro?: B
             const f = e.target.files?.[0];
             e.target.value = '';
             if (!f) return;
-            const r = await reduzirImagem(f, 720);
+            const r = await reduzirImagem(f, 1000);
             setAviso(r ? '' : 'Não deu certo abrir esta imagem. Tente outra.');
             if (r) setCapa(r.dados);
           }} />
