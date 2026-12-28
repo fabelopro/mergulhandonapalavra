@@ -9,7 +9,9 @@ import type { AppState, Course, OpenClub } from '../lib/tipos';
 import { api, aplicarTema, temaSalvo } from '../lib/api';
 import { formatarDia, hojeIso, inicioDaSemana, somarDias } from '../lib/datas';
 import { versoDoDia } from '../lib/versiculos';
+import { SUGESTOES_DE_CLUBE } from '../lib/sugestoes';
 import { BOOKS } from '../lib/bible-books';
+import { AcharLivro, type Escolhido } from './AcharLivro';
 import { Conta } from './Conta';
 
 /**
@@ -22,7 +24,8 @@ type View =
   | { kind: 'tab'; tab: Tab }
   | { kind: 'book'; id: string }
   | { kind: 'profile' }
-  | { kind: 'add-book' }
+  | { kind: 'find-book'; camera?: boolean }
+  | { kind: 'add-book'; inicial: Escolhido | null }
   | { kind: 'edit-book'; id: string }
   | { kind: 'sessions' }
   | { kind: 'course'; id: string }
@@ -125,9 +128,9 @@ export default function AppShell({ modo, convite }: { modo: 'demo' | 'servidor';
     );
   }
 
-  if (!state.welcomed) return <><BoasVindas state={state} agir={agir} onFim={(livro) => setView(livro ? { kind: 'add-book' } : { kind: 'tab', tab: 'inicio' })} />{aviso && <p className="toast" role="alert">{aviso}</p>}</>;
+  if (!state.welcomed) return <><BoasVindas state={state} agir={agir} onFim={(livro) => setView(livro ? { kind: 'find-book' } : { kind: 'tab', tab: 'inicio' })} />{aviso && <p className="toast" role="alert">{aviso}</p>}</>;
 
-  const tab: Tab = view.kind === 'tab' ? view.tab : ['book', 'add-book', 'edit-book', 'sessions'].includes(view.kind) ? 'biblioteca' : view.kind === 'course' ? 'clube' : 'inicio';
+  const tab: Tab = view.kind === 'tab' ? view.tab : ['book', 'find-book', 'add-book', 'edit-book', 'sessions'].includes(view.kind) ? 'biblioteca' : view.kind === 'course' ? 'clube' : 'inicio';
   const go = (t: Tab) => { setView({ kind: 'tab', tab: t }); window.scrollTo(0, 0); };
 
   const completeMission = async () => {
@@ -144,7 +147,7 @@ export default function AppShell({ modo, convite }: { modo: 'demo' | 'servidor';
           onProfile={() => setView({ kind: 'profile' })}
           onMessages={() => setView({ kind: 'messages' })}
           onBook={(id) => setView({ kind: 'book', id })}
-          onAdd={() => setView({ kind: 'add-book' })}
+          onAdd={() => setView({ kind: 'find-book' })}
           onClub={() => go('clube')}
           onEnterClub={(id) => agir('clubeParticipar', { clube: id })}
           onLibrary={() => go('biblioteca')}
@@ -153,17 +156,19 @@ export default function AppShell({ modo, convite }: { modo: 'demo' | 'servidor';
       )}
       {view.kind === 'tab' && view.tab === 'biblia' && <Bible state={state} agir={agir} />}
       {view.kind === 'tab' && view.tab === 'biblioteca' && (
-        <Library state={state} onBook={(id) => setView({ kind: 'book', id })} onAdd={() => setView({ kind: 'add-book' })} onSessions={() => setView({ kind: 'sessions' })} />
+        <Library state={state} onBook={(id) => setView({ kind: 'book', id })} onAdd={() => setView({ kind: 'find-book' })} onScan={() => setView({ kind: 'find-book', camera: true })} onSessions={() => setView({ kind: 'sessions' })} />
       )}
       {view.kind === 'tab' && view.tab === 'clube' && <Club state={state} agir={agir} onCourse={(id) => setView({ kind: 'course', id })} />}
       {view.kind === 'tab' && view.tab === 'missoes' && <Missions state={state} onMission={completeMission} />}
       {view.kind === 'book' && <BookDetail key={view.id} state={state} bookId={view.id} agir={agir} onBack={() => go('biblioteca')} onEdit={() => setView({ kind: 'edit-book', id: view.id })} />}
+      {view.kind === 'find-book' && <AcharLivro state={state} camera={view.camera} onEscolher={(inicial) => setView({ kind: 'add-book', inicial })} onBook={(id) => setView({ kind: 'book', id })} onBack={() => go('biblioteca')} />}
       {(view.kind === 'add-book' || view.kind === 'edit-book') && (
         <BookForm
           livro={view.kind === 'edit-book' ? state.books.find((b) => b.id === view.id) : undefined}
+          inicial={view.kind === 'add-book' ? view.inicial : null}
           agir={agir}
           onDone={(id) => setView({ kind: 'book', id })}
-          onBack={() => (view.kind === 'edit-book' ? setView({ kind: 'book', id: view.id }) : go('biblioteca'))}
+          onBack={() => (view.kind === 'edit-book' ? setView({ kind: 'book', id: view.id }) : setView({ kind: 'find-book' }))}
           onDeleted={() => go('biblioteca')}
         />
       )}
@@ -324,13 +329,31 @@ function Home({
             </button>
           ))}
         </section>
-      ) : state.openClubs.length > 0 && (
+      ) : state.openClubs.length > 0 ? (
         <section className="turmas">
           <h2>Clubes abertos</h2>
           <ClubesAbertos clubes={state.openClubs} onEntrar={onEnterClub} />
         </section>
-      )}
+      ) : state.user.role !== 'aluno' && <ClubesSugeridos />}
     </div>
+  );
+}
+
+/** Só a liderança vê, enquanto não há clube: abre o painel com o clube já preenchido. */
+function ClubesSugeridos() {
+  return (
+    <section className="turmas">
+      <h2>Sugestões de clubes</h2>
+      <div className="abertos">
+        {SUGESTOES_DE_CLUBE.map((c) => (
+          <article key={c.id}>
+            <h3>{c.nome}</h3>
+            <p className="lendo-agora">{c.livro ? `Lendo ${c.livro}` : c.descricao}</p>
+            <footer><small>{c.resumo}</small><a className="btn-ghost" href={`/painel?clube=${c.id}`}>Criar clube</a></footer>
+          </article>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -468,7 +491,9 @@ function Club({ state, agir, onCourse }: { state: AppState; agir: Agir; onCourse
         </section>
       )}
 
-      {sozinho && state.openClubs.length === 0 ? (
+      {sozinho && state.openClubs.length === 0 && state.user.role !== 'aluno' && <ClubesSugeridos />}
+
+      {sozinho && state.openClubs.length === 0 && state.user.role === 'aluno' ? (
         <section className="chegada"><Mestre altura={210} /><h2>Entre na sua turma</h2>{convite}</section>
       ) : (
         <details className="convite"><summary>Tenho um convite</summary>{convite}</details>

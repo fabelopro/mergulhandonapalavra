@@ -23,6 +23,9 @@ A liderança vê progresso, nunca as anotações do aluno.
 `/api/health` mostra se o banco está ligado e o que falta. Sem `DATABASE_URL`,
 o app roda em demonstração, com dados só no aparelho.
 
+A busca de livros usa BrasilAPI (CBL) e Open Library, sem chave. `GOOGLE_BOOKS_KEY`
+é opcional e traz mais capas. `/api/health?livros=1` testa o acesso às bases.
+
 ## Rodar no computador
 
 ```bash

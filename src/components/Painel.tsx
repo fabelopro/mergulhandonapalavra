@@ -3,6 +3,7 @@ import '../styles/app.css';
 import '../styles/painel.css';
 import { api, aplicarTema, temaSalvo } from '../lib/api';
 import { formatarDia } from '../lib/datas';
+import { SUGESTOES_DE_CLUBE } from '../lib/sugestoes';
 
 type Papel = 'master' | 'moderador';
 interface Igreja { id: number; nome: string; cidade: string; uf: string; ativa: number }
@@ -41,7 +42,11 @@ export default function Painel() {
   const [secao, setSecao] = useState<Secao>('visao');
   const [aviso, setAviso] = useState('');
   const carregar = () => painel<Base>('inicio').then(setBase, (e) => (e.status === 401 || e.status === 403 ? location.replace('/entrar') : setErro(e.message)));
-  useEffect(() => { aplicarTema(temaSalvo()); void carregar(); }, []);
+  useEffect(() => {
+    aplicarTema(temaSalvo());
+    if (new URLSearchParams(location.search).has('clube')) setSecao('clubes');
+    void carregar();
+  }, []);
   useEffect(() => {
     if (!aviso) return;
     const relogio = setTimeout(() => setAviso(''), 5000);
@@ -440,22 +445,30 @@ function Curso({ id, base, master, avisar, trocar, aoMudar }: Comum & { id: numb
 }
 
 function Clubes(comum: Comum) {
-  const [aberto, setAberto] = useState<number | 'novo' | null>(null);
+  // /painel?clube=celula, vindo do app, abre a sugestão já preenchida.
+  const [sugestao, setSugestao] = useState(() => SUGESTOES_DE_CLUBE.find((s) => s.id === new URLSearchParams(location.search).get('clube')));
+  const [aberto, setAberto] = useState<number | 'novo' | null>(sugestao ? 'novo' : null);
   const { valor, erro, recarregar } = useDados<any[]>('clubes');
+  useEffect(() => { if (location.search) history.replaceState(null, '', '/painel'); }, []);
+  const criar = (s?: (typeof SUGESTOES_DE_CLUBE)[number]) => { setSugestao(s); setAberto('novo'); };
+  const restantes = SUGESTOES_DE_CLUBE.filter((s) => !valor?.some((c) => c.nome === s.nome));
   return (
     <>
-      <div className="painel-titulo"><h1>Clubes</h1><button className="btn" onClick={() => setAberto('novo')}>Criar clube</button></div>
+      <div className="painel-titulo"><h1>Clubes</h1><button className="btn" onClick={() => criar()}>Criar clube</button></div>
       {erro && <Estado erro={erro} />}
       {valor?.length === 0 && <Estado vazio="Nenhum clube ainda." />}
       {valor && valor.length > 0 && <ListaDeItens itens={valor} abrir={setAberto} nome={(c) => c.nome} detalhe={(c) => [c.livro, `${c.vagas ? `${c.membros}/${c.vagas}` : c.membros} ${c.membros === 1 && !c.vagas ? 'membro' : 'membros'}`].filter(Boolean).join(' · ')} />}
-      {aberto !== null && <Clube key={aberto} {...comum} id={aberto} trocar={setAberto} aoMudar={recarregar} />}
+      {valor && restantes.length > 0 && (
+        <section className="sugestoes"><h2>Sugestões</h2>{restantes.map((s) => <button key={s.id} className="btn-ghost" onClick={() => criar(s)}>{s.nome}<small>{s.resumo}</small></button>)}</section>
+      )}
+      {aberto !== null && <Clube key={aberto} {...comum} id={aberto} sugestao={sugestao} trocar={setAberto} aoMudar={recarregar} />}
     </>
   );
 }
 
-function Clube({ id, base, master, avisar, trocar, aoMudar }: Comum & { id: number | 'novo'; trocar: (id: number | null) => void; aoMudar: () => void }) {
+function Clube({ id, sugestao, base, master, avisar, trocar, aoMudar }: Comum & { id: number | 'novo'; sugestao?: object; trocar: (id: number | null) => void; aoMudar: () => void }) {
   const novo = id === 'novo';
-  const [c, setC] = useState<any>(novo ? { status: 'open', aberto: true, membros: [] } : null);
+  const [c, setC] = useState<any>(novo ? { ...sugestao, status: 'open', aberto: true, membros: [] } : null);
   const [erro, setErro] = useState('');
   const abrir = () => painel('clube', { id }).then(setC, (e) => setErro(e.message));
   useEffect(() => { if (!novo) void abrir(); }, []);

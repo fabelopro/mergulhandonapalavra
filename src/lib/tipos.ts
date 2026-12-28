@@ -11,6 +11,8 @@ export interface Book {
   id: string; title: string; author: string; isbn: string; totalPages: number; currentPage: number;
   status: BookStatus; rating: number | null; startedAt: string | null; notes: BookNote[]; cover: string | null;
 }
+/** Livro achado nas bases públicas. */
+export interface FoundBook { isbn: string; title: string; author: string; pages: number | null; cover: string | null }
 export interface Club {
   id: string; name: string; book: string; cadence: string; occupied: number; capacity: number | null; members: Diver[];
 }

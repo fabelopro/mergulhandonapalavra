@@ -91,3 +91,8 @@ a.btn-ghost { display: inline-flex; align-items: center; justify-content: center
   .numeros dl { grid-template-columns: 1fr 1fr; padding: 22px; }
   .folha { padding: 0 16px 48px; }
 }
+
+.sugestoes { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 36px; }
+.sugestoes h2 { width: 100%; margin: 0; }
+.sugestoes .btn-ghost { flex-direction: column; align-items: flex-start; gap: 2px; padding: 12px 18px; font-size: 16px; }
+.sugestoes small { color: var(--muted); font-weight: 400; font-size: 14px; }

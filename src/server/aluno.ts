@@ -2,6 +2,7 @@ import { db, transacao, type Consulta } from '../lib/db';
 import { hojeIso, inicioDaSemana, somarDias } from '../lib/datas';
 import type { AppState, BookStatus, Crop } from '../lib/tipos';
 import { BOOKS } from '../lib/bible-books';
+import { lerIsbn } from '../lib/isbn';
 import { versoDoDia } from '../lib/versiculos';
 import { entrarNoClube, type Usuario } from './conta';
 import { Erro, inteiro, inteiroOuNulo, opcao, texto, type Dados } from './http';
@@ -119,9 +120,11 @@ function lerCrop(valor: unknown): string {
 }
 
 const isbnOuNulo = (dados: Dados): string | null => {
-  const isbn = texto(dados, 'isbn', 'ISBN', { max: 20, obrigatorio: false }).replace(/\D/g, '');
-  if (isbn && isbn.length !== 13) throw new Erro('ISBN: use os 13 números, ou deixe em branco.');
-  return isbn || null;
+  const digitado = texto(dados, 'isbn', 'ISBN', { max: 20, obrigatorio: false });
+  if (!digitado) return null;
+  const isbn = lerIsbn(digitado);
+  if (!isbn) throw new Erro('ISBN: confira os números, ou deixe em branco.');
+  return isbn;
 };
 
 async function livroDaPessoa(consulta: Consulta, u: Usuario, dados: Dados, travar = false) {

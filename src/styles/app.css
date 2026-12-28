@@ -524,6 +524,39 @@ h1.screen + .palavra { margin-top: 10px; }
 .medalhas li.ganha { color: var(--text); font-weight: 600; }
 .medalhas li.ganha > span:first-child { border: 5px solid var(--aro); background: linear-gradient(150deg, var(--aro-luz), var(--gold)); color: var(--gold-ink); }
 
+/* Achar livro */
+.achar .busca { min-height: 56px; border-radius: 18px; }
+.achar .busca input { min-height: 54px; font-size: 17px; }
+.escanear { display: flex; flex-direction: column; align-items: center; width: 100%; margin-top: 10px; padding: 34px 20px 28px; border: 0; border-radius: 26px; background: linear-gradient(165deg, var(--hero), var(--fundo-mar)); color: #fff; }
+.escanear strong { margin-top: 22px; font-size: 18px; }
+.escanear small { margin-top: 4px; color: #bcd5ff; font-size: 14px; }
+.barras { position: relative; width: 190px; height: 86px; border-radius: 10px; background: linear-gradient(90deg, #071a3a 0 3%, #fff 3% 6%, #071a3a 6% 8%, #fff 8% 13%, #071a3a 13% 18%, #fff 18% 20%, #071a3a 20% 22%, #fff 22% 28%, #071a3a 28% 30%, #fff 30% 33%, #071a3a 33% 39%, #fff 39% 42%, #071a3a 42% 44%, #fff 44% 47%, #071a3a 47% 49%, #fff 49% 53%, #071a3a 53% 59%, #fff 59% 61%, #071a3a 61% 63%, #fff 63% 69%, #071a3a 69% 72%, #fff 72% 74%, #071a3a 74% 80%, #fff 80% 84%, #071a3a 84% 86%, #fff 86% 90%, #071a3a 90% 93%, #fff 93% 95%, #071a3a 95% 100%) 50% / 156px 58px no-repeat #fff; }
+.barras::after { content: ''; position: absolute; left: -12px; right: -12px; top: 50%; height: 3px; border-radius: 2px; background: var(--gold); }
+.a-mao { display: flex; width: 100%; margin-top: 14px; font-size: 15px; }
+.procurando { margin: 30px 0; text-align: center; color: var(--muted); }
+.nao-achei { margin: 30px 0 6px; }
+.nao-achei h2, .estreia h2 { margin: 0 0 6px; font-family: var(--font-serif); font-size: 25px; line-height: 1.2; font-weight: 600; overflow-wrap: anywhere; }
+.nao-achei p { margin: 0; line-height: 1.5; }
+.estreia h2 { margin-bottom: 18px; }
+.achados { margin: 14px 0 0; padding: 0; list-style: none; }
+.achados li + li { border-top: 1px solid var(--border); }
+.achados button { display: flex; align-items: center; gap: 16px; width: 100%; padding: 14px 0; border: 0; background: none; color: var(--text); text-align: left; }
+.achados strong { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font-size: 17px; line-height: 1.3; }
+.achados small { display: block; margin-top: 4px; color: var(--muted); font-size: 14px; }
+.camera { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden; background: #04070f; color: #fff; }
+.camera[open] { display: grid; place-items: center; }
+.camera video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.camera .fechar { position: absolute; z-index: 2; top: max(14px, env(safe-area-inset-top)); right: 14px; background: rgba(4, 7, 15, 0.55); color: #fff; }
+.mira { position: relative; width: min(82vw, 400px); aspect-ratio: 1.75; border: 3px solid #fff; border-radius: 22px; box-shadow: 0 0 0 100vmax rgba(4, 7, 15, 0.55); }
+.mira::after { content: ''; position: absolute; left: 18px; right: 18px; top: 50%; height: 2px; background: var(--gold); }
+.camera .dica { position: absolute; z-index: 1; left: 24px; right: 24px; bottom: calc(112px + env(safe-area-inset-bottom)); margin: 0; text-align: center; font-size: 16px; font-weight: 600; }
+.camera-acoes { position: absolute; z-index: 1; left: 0; right: 0; bottom: calc(32px + env(safe-area-inset-bottom)); display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; padding: 0 16px; }
+.camera-acoes button { min-height: 48px; padding: 0 18px; border: 0; border-radius: 999px; background: rgba(255, 255, 255, 0.18); color: #fff; font-size: 15px; font-weight: 700; }
+.sem-camera { max-width: 340px; padding: 0 24px; text-align: center; }
+.sem-camera h2 { margin: 0 0 8px; font-family: var(--font-serif); font-size: 26px; font-weight: 600; }
+.sem-camera p { margin: 0; line-height: 1.5; color: #c6d3ea; }
+.abertos a.btn-ghost { text-decoration: none; }
+
 /* Computador: navegação em cima e o Início em duas colunas com pesos diferentes */
 @media (min-width: 900px) {
   .app-wrap { padding: 108px 28px 72px; }

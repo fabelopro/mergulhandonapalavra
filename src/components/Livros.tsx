@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AppState, Book, BookStatus } from '../lib/tipos';
 import { formatarDia, hojeIso, somarDias } from '../lib/datas';
+import type { Escolhido } from './AcharLivro';
 import { reduzirImagem } from '../lib/imagem';
 import { BookCover, Icone } from './brand';
 
@@ -22,7 +23,7 @@ const ORDENS = {
 
 // ---- Biblioteca ----
 
-export function Library({ state, onBook, onAdd, onSessions }: { state: AppState; onBook: (id: string) => void; onAdd: () => void; onSessions: () => void }) {
+export function Library({ state, onBook, onAdd, onScan, onSessions }: { state: AppState; onBook: (id: string) => void; onAdd: () => void; onScan: () => void; onSessions: () => void }) {
   const [filtro, setFiltro] = useState<BookStatus | 'Todos'>('Todos');
   const [busca, setBusca] = useState('');
   const [ordem, setOrdem] = useState<keyof typeof ORDENS>('recentes');
@@ -44,13 +45,14 @@ export function Library({ state, onBook, onAdd, onSessions }: { state: AppState;
             </select>
           </label>
         )}
+        <button className="icone" onClick={onScan} aria-label="Ler código de barras"><Icone nome="codigo" /></button>
         <button className="icone cheio" onClick={onAdd} aria-label="Adicionar livro"><Icone nome="mais" /></button>
       </header>
       {vazia ? (
-        <section className="card empty">
-          <h2>Sua estante começa aqui</h2>
-          <p>Adicione o livro que você está lendo agora.</p>
-          <button className="btn" onClick={onAdd}>Adicionar livro</button>
+        <section className="estreia">
+          <h2>Que livro está com você agora?</h2>
+          <button className="escanear" onClick={onScan}><span className="barras" aria-hidden="true" /><strong>Ler o código de barras</strong><small>Fica na contracapa do livro</small></button>
+          <button className="btn-subtle a-mao" onClick={onAdd}>Procurar por título ou autor</button>
         </section>
       ) : (
         <>
@@ -163,9 +165,9 @@ export function BookDetail({ state, bookId, agir, onBack, onEdit }: { state: App
 
 // ---- Adicionar e editar ----
 
-export function BookForm({ livro, agir, onDone, onBack, onDeleted }: { livro?: Book; agir: Agir; onDone: (id: string) => void; onBack: () => void; onDeleted: () => void }) {
+export function BookForm({ livro, inicial, agir, onDone, onBack, onDeleted }: { livro?: Book; inicial?: Escolhido | null; agir: Agir; onDone: (id: string) => void; onBack: () => void; onDeleted: () => void }) {
   const arquivo = useRef<HTMLInputElement>(null);
-  const [capa, setCapa] = useState<string | null>(livro?.cover ?? null);
+  const [capa, setCapa] = useState<string | null>(livro?.cover ?? inicial?.cover ?? null);
   const [status, setStatus] = useState<BookStatus>(livro?.status ?? 'Em jornada');
   const [aviso, setAviso] = useState('');
   const [enviando, setEnviando] = useState(false);
@@ -195,7 +197,7 @@ export function BookForm({ livro, agir, onDone, onBack, onDeleted }: { livro?: B
         if (ok) onDone(id);
       }}>
         <section className="card capa-form">
-          <BookCover title={livro?.title ?? 'Sua capa'} author={livro?.author ?? ''} cover={capa} />
+          <BookCover title={livro?.title ?? (inicial?.title || 'Sua capa')} author={livro?.author ?? inicial?.author ?? ''} cover={capa} />
           <div>
             <button type="button" className="btn-ghost" onClick={() => arquivo.current?.click()}><Icone nome="camera" tamanho={18} /> {capa ? 'Trocar capa' : 'Foto da capa'}</button>
             {capa && <button type="button" className="btn-subtle" onClick={() => setCapa(null)}>Remover</button>}
@@ -211,10 +213,10 @@ export function BookForm({ livro, agir, onDone, onBack, onDeleted }: { livro?: B
           }} />
         </section>
         <section className="grupo campos">
-          <label><span>Título</span><input name="titulo" defaultValue={livro?.title} required maxLength={255} /></label>
-          <label><span>Autor</span><input name="autor" defaultValue={livro?.author} maxLength={180} /></label>
-          <label><span>Páginas</span><input name="paginas" type="number" inputMode="numeric" min={Math.max(1, livro?.currentPage ?? 1)} max={20000} defaultValue={livro?.totalPages} required /></label>
-          <label><span>ISBN</span><input name="isbn" inputMode="numeric" placeholder="opcional" defaultValue={livro?.isbn} /></label>
+          <label><span>Título</span><input name="titulo" defaultValue={livro?.title ?? inicial?.title} required maxLength={255} /></label>
+          <label><span>Autor</span><input name="autor" defaultValue={livro?.author ?? inicial?.author} maxLength={180} /></label>
+          <label><span>Páginas</span><input name="paginas" type="number" inputMode="numeric" min={Math.max(1, livro?.currentPage ?? 1)} max={20000} defaultValue={livro?.totalPages ?? inicial?.pages ?? undefined} placeholder="total do livro" autoFocus={Boolean(inicial?.title && !inicial.pages)} required /></label>
+          <label><span>ISBN</span><input name="isbn" inputMode="numeric" placeholder="opcional" defaultValue={livro?.isbn ?? inicial?.isbn} /></label>
         </section>
         {!livro && (
           <section className="grupo campos">

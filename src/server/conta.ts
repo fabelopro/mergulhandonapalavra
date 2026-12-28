@@ -53,7 +53,7 @@ function novaSenha(dados: Dados, campo = 'senha'): string {
 // ---- Tentativas ----
 
 const tentativas = new Map<string, { total: number; ate: number }>();
-function limitar(chave: string, maximo: number) {
+export function limitar(chave: string, maximo: number) {
   const agora = Date.now();
   if (tentativas.size > 5000) for (const [k, v] of tentativas) if (v.ate < agora) tentativas.delete(k);
   const atual = tentativas.get(chave);

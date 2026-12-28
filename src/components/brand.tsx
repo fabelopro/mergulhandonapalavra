@@ -110,6 +110,7 @@ export function BookCover({ title, author, cover = null, large = false }: { titl
 const TRACOS = {
   mais: 'M12 5v14M5 12h14', menos: 'M5 12h14', busca: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4', calendario: 'M5 6h14v14H5zM5 10h14M9 3v4M15 3v4',
   ordem: 'M8 5v14M8 19l-3-3M8 19l3-3M16 19V5M16 5l-3 3M16 5l3 3', volta: 'M15 5l-7 7 7 7', avanca: 'M9 5l7 7-7 7', fecha: 'M6 6l12 12M18 6L6 18',
+  codigo: 'M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M8 9v6M11 9v6M13.5 9v6M16 9v6',
   camera: 'M4 8h4l1.5-2.5h5L16 8h4v11H4zM12 16.5a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4z', lixo: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10.5 11v5M13.5 11v5',
   olho: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', cadeado: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3', certo: 'M5 12.5l4.5 4.5L19 7.5',
 } as const;
