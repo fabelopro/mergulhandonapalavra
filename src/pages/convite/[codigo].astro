@@ -1,0 +1,78 @@
+---
+export const prerender = false;
+
+// Placeholder da página pública de convite do clube.
+// Na migração completa, esta rota busca a turma pelo código no MySQL
+// e monta título/descrição/Open Graph com nome da turma e ocupação ("1/20"),
+// sem expor dados privados dos membros.
+const { codigo } = Astro.params;
+const title = 'Convite · Clube de leitura';
+const description = 'Você foi convidado para um clube de leitura do Mergulhando na Palavra.';
+const canonical = new URL(`/convite/${codigo ?? ''}`, Astro.site);
+const ogImage = new URL('/og.png', Astro.site);
+---
+
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="pt_BR" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={ogImage} />
+    <meta name="theme-color" content="#1d4ed8" />
+  </head>
+  <body>
+    <main>
+      <p class="eyebrow">Clube de leitura</p>
+      <h1>Você foi convidado</h1>
+      <p class="lead">
+        Entre com seu cadastro mínimo e caminhe junto na leitura.
+      </p>
+      <a class="button" href="/app">Entrar no clube</a>
+    </main>
+    <style>
+      body {
+        margin: 0;
+        background: #f6f8fb;
+        color: #071a3a;
+        font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+      }
+      @media (prefers-color-scheme: dark) {
+        body { background: #05090f; color: #edf3ff; }
+      }
+      main { max-width: 640px; margin: 0 auto; padding: 48px 20px 64px; }
+      .eyebrow {
+        margin: 0;
+        font-size: 11px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        font-weight: 700;
+        color: #1d4ed8;
+      }
+      h1 {
+        font-family: Georgia, 'Times New Roman', serif;
+        font-size: clamp(30px, 6vw, 44px);
+        margin: 10px 0 12px;
+        font-weight: 600;
+      }
+      .lead { color: #47566b; line-height: 1.6; margin: 0 0 28px; }
+      .button {
+        display: inline-flex;
+        align-items: center;
+        min-height: 48px;
+        padding: 0 22px;
+        border-radius: 14px;
+        background: #1d4ed8;
+        color: #fff;
+        font-weight: 700;
+        text-decoration: none;
+      }
+    </style>
+  </body>
+</html>

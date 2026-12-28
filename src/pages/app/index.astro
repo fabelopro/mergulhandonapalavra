@@ -1,0 +1,33 @@
+---
+import AppShell from '../../components/AppShell';
+
+export const prerender = false;
+---
+
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>App · Mergulhando na Palavra</title>
+    <meta name="theme-color" content="#1d4ed8" />
+  </head>
+  <body>
+    <main>
+      <AppShell client:load />
+    </main>
+    <style>
+      body {
+        margin: 0;
+        background: #f6f8fb;
+        color: #071a3a;
+        font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+      }
+      @media (prefers-color-scheme: dark) {
+        body { background: #05090f; color: #edf3ff; }
+      }
+      main { max-width: 960px; margin: 0 auto; padding: 32px 20px 64px; }
+    </style>
+  </body>
+</html>
