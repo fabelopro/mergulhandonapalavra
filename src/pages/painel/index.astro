@@ -1,0 +1,17 @@
+---
+import Base from '../../layouts/Base.astro';
+import Painel from '../../components/Painel';
+import { isDatabaseConfigured } from '../../lib/db';
+import { usuarioAtual } from '../../server/conta';
+
+export const prerender = false;
+
+if (!isDatabaseConfigured()) return Astro.redirect('/app');
+const usuario = await usuarioAtual(Astro.cookies).catch(() => null);
+if (!usuario || usuario.papel === 'aluno') return Astro.redirect('/app');
+Astro.response.headers.set('Cache-Control', 'no-store');
+---
+
+<Base titulo="Painel · Mergulhando na Palavra">
+  <Painel client:load />
+</Base>

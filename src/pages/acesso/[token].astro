@@ -1,0 +1,27 @@
+---
+import Base from '../../layouts/Base.astro';
+import DefinirAcesso from '../../components/Conta';
+import { isDatabaseConfigured } from '../../lib/db';
+import { donoDoLink } from '../../server/conta';
+
+export const prerender = false;
+
+const token = Astro.params.token ?? '';
+const dono = isDatabaseConfigured() ? await donoDoLink(token).catch(() => undefined) : undefined;
+Astro.response.headers.set('Cache-Control', 'no-store');
+if (!dono) Astro.response.status = 404;
+---
+
+<Base titulo="Seu acesso · Mergulhando na Palavra">
+  {
+    dono ? (
+      <DefinirAcesso client:load token={token} nome={dono.name.split(' ')[0]} pedirCiencia={!dono.consent_at} />
+    ) : (
+      <main style="max-width:420px;margin:0 auto;padding:64px 20px;font-family:Figtree,system-ui,sans-serif">
+        <h1>Este link não vale mais</h1>
+        <p>Ele venceu ou já foi usado. Peça um novo ao seu líder.</p>
+        <p><a href="/app">Entrar com minha senha</a></p>
+      </main>
+    )
+  }
+</Base>

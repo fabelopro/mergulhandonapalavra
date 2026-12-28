@@ -8,10 +8,57 @@
 -- sem nenhum texto dessas traduções) e o catálogo de conquistas.
 -- A carga de versículos (31.102) e do léxico Strong (14.197) entra depois,
 -- por script de seed em lotes — ver README.md.
+--
+-- Multi-tenant (decisão do Fabio, 2026-12-28): um sistema, várias igrejas.
+-- Todo dado de pessoa/comunidade tem tenant_id, e as chaves estrangeiras são
+-- compostas (tenant_id, id): o próprio banco recusa misturar igrejas.
+-- Compartilhados, sem tenant_id: Bíblia, Strong, plano anual e conquistas.
+-- A conta pertence a uma igreja: o mesmo e-mail pode ter conta em duas.
 -- ============================================================================
 
 SET NAMES utf8mb4;
 SET time_zone = '+00:00';
+
+-- ----------------------------------------------------------------------------
+-- Igrejas/movimentos (tenants). O Mergulhando é o tenant 1.
+-- ----------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS tenants (
+  id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  slug            VARCHAR(63)     NOT NULL COMMENT 'Subdomínio: slug.dominio',
+  custom_domain   VARCHAR(191)    NULL,
+  name            VARCHAR(160)    NOT NULL,
+  brand_tokens    JSON            NOT NULL COMMENT 'Cores por função; nada hardcoded na UI',
+  logo_url        VARCHAR(500)    NULL,
+  mascot_url      VARCHAR(500)    NULL,
+  og_image_url    VARCHAR(500)    NULL,
+  plan            VARCHAR(40)     NULL,
+  status          ENUM('active','suspended','archived') NOT NULL DEFAULT 'active',
+  created_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_tenants_slug (slug),
+  UNIQUE KEY uq_tenants_domain (custom_domain)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------------------------
+-- Igrejas locais (unidades por cidade). Categoria dos alunos e região dos
+-- moderadores. Não confundir com tenants, que separa clientes do whitelabel.
+-- ----------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS churches (
+  id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id       BIGINT UNSIGNED NOT NULL,
+  name            VARCHAR(120)    NOT NULL,
+  city            VARCHAR(120)    NOT NULL,
+  state           CHAR(2)         NOT NULL,
+  is_active       TINYINT(1)      NOT NULL DEFAULT 1,
+  created_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_churches_place (tenant_id, name, city, state),
+  UNIQUE KEY uq_churches_tenant_id (tenant_id, id),
+  CONSTRAINT fk_churches_tenant FOREIGN KEY (tenant_id) REFERENCES tenants (id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ----------------------------------------------------------------------------
 -- Usuários e conta
@@ -19,6 +66,7 @@ SET time_zone = '+00:00';
 
 CREATE TABLE IF NOT EXISTS users (
   id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id       BIGINT UNSIGNED NOT NULL,
   name            VARCHAR(120)    NOT NULL,
   email           VARCHAR(191)    NULL,
   -- Hash forte com salt (Argon2id/bcrypt/scrypt). Nunca texto puro.
@@ -29,7 +77,12 @@ CREATE TABLE IF NOT EXISTS users (
   -- O escafandro é moldura fixa do design kit; só esta foto muda.
   avatar_url      VARCHAR(500)    NULL,
   avatar_crop     JSON            NULL COMMENT 'Enquadramento da foto no vidro: {x, y, zoom}',
-  role            ENUM('owner','member','guest') NOT NULL DEFAULT 'member',
+  role            ENUM('master','moderador','aluno') NOT NULL DEFAULT 'aluno',
+  staff_title     ENUM('lider','secretaria') NULL COMMENT 'Só para moderador',
+  church_id       BIGINT UNSIGNED NULL,
+  is_active       TINYINT(1)      NOT NULL DEFAULT 1,
+  consent_at      DATETIME        NULL COMMENT 'Ciência de que a liderança vê o progresso',
+  last_seen_at    DATETIME        NULL,
   total_points    INT UNSIGNED    NOT NULL DEFAULT 0 COMMENT 'Cache; fonte da verdade é points_ledger',
   email_verified_at DATETIME      NULL,
   last_login_at   DATETIME        NULL,
@@ -37,12 +90,50 @@ CREATE TABLE IF NOT EXISTS users (
   updated_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   deleted_at      DATETIME        NULL,
   PRIMARY KEY (id),
-  UNIQUE KEY uq_users_email (email),
-  KEY idx_users_role (role)
+  UNIQUE KEY uq_users_tenant_email (tenant_id, email),
+  UNIQUE KEY uq_users_tenant_id (tenant_id, id),
+  KEY idx_users_role (tenant_id, role),
+  CONSTRAINT fk_users_church FOREIGN KEY (tenant_id, church_id) REFERENCES churches (tenant_id, id) ON DELETE RESTRICT,
+  CONSTRAINT fk_users_tenant FOREIGN KEY (tenant_id) REFERENCES tenants (id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Região do moderador: uma ou mais igrejas.
+CREATE TABLE IF NOT EXISTS moderator_churches (
+  tenant_id       BIGINT UNSIGNED NOT NULL,
+  user_id         BIGINT UNSIGNED NOT NULL,
+  church_id       BIGINT UNSIGNED NOT NULL,
+  PRIMARY KEY (user_id, church_id),
+  CONSTRAINT fk_moderator_churches_user FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id) ON DELETE CASCADE,
+  CONSTRAINT fk_moderator_churches_church FOREIGN KEY (tenant_id, church_id) REFERENCES churches (tenant_id, id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Foto no banco: sobrevive a novos deploys e entra no backup do MySQL.
+CREATE TABLE IF NOT EXISTS user_photos (
+  tenant_id       BIGINT UNSIGNED NOT NULL,
+  user_id         BIGINT UNSIGNED NOT NULL,
+  mime_type       VARCHAR(20)     NOT NULL,
+  data            MEDIUMBLOB      NOT NULL,
+  updated_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id),
+  CONSTRAINT fk_user_photos_user FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Quem mudou o quê na gestão de pessoas.
+CREATE TABLE IF NOT EXISTS audit_log (
+  id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id       BIGINT UNSIGNED NOT NULL,
+  actor_id        BIGINT UNSIGNED NULL,
+  action          VARCHAR(60)     NOT NULL,
+  target_id       BIGINT UNSIGNED NULL,
+  detail          VARCHAR(255)    NULL,
+  created_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_audit_log_time (tenant_id, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS sessions (
   id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id       BIGINT UNSIGNED NOT NULL,
   user_id         BIGINT UNSIGNED NOT NULL,
   -- Guardamos só o hash do token do cookie, nunca o token em si.
   token_hash      CHAR(64)        NOT NULL,
@@ -54,11 +145,12 @@ CREATE TABLE IF NOT EXISTS sessions (
   UNIQUE KEY uq_sessions_token_hash (token_hash),
   KEY idx_sessions_user (user_id),
   KEY idx_sessions_expires (expires_at),
-  CONSTRAINT fk_sessions_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+  CONSTRAINT fk_sessions_user FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS password_resets (
   id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id       BIGINT UNSIGNED NOT NULL,
   user_id         BIGINT UNSIGNED NOT NULL,
   token_hash      CHAR(64)        NOT NULL,
   expires_at      DATETIME        NOT NULL,
@@ -67,28 +159,60 @@ CREATE TABLE IF NOT EXISTS password_resets (
   PRIMARY KEY (id),
   UNIQUE KEY uq_password_resets_token_hash (token_hash),
   KEY idx_password_resets_user (user_id),
-  CONSTRAINT fk_password_resets_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+  CONSTRAINT fk_password_resets_user FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Confirmação de e-mail (cadastro e troca). Sem confirmar, a conta não
+-- recupera senha nem reivindica dados importados.
+CREATE TABLE IF NOT EXISTS email_verifications (
+  id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id       BIGINT UNSIGNED NOT NULL,
+  user_id         BIGINT UNSIGNED NOT NULL,
+  email           VARCHAR(191)    NOT NULL COMMENT 'Endereço a confirmar',
+  token_hash      CHAR(64)        NOT NULL,
+  expires_at      DATETIME        NOT NULL,
+  used_at         DATETIME        NULL,
+  created_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_email_verifications_token (token_hash),
+  CONSTRAINT fk_email_verifications_user FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Mapa id antigo -> id novo: rodar a importação duas vezes não duplica.
+CREATE TABLE IF NOT EXISTS import_refs (
+  tenant_id       BIGINT UNSIGNED NOT NULL,
+  source          VARCHAR(40)     NOT NULL COMMENT 'Ex.: prototipo-muse',
+  entity          VARCHAR(40)     NOT NULL COMMENT 'Ex.: book, note, club',
+  legacy_key      VARCHAR(120)    NOT NULL,
+  new_id          BIGINT UNSIGNED NOT NULL,
+  imported_at     DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (tenant_id, source, entity, legacy_key),
+  CONSTRAINT fk_import_refs_tenant FOREIGN KEY (tenant_id) REFERENCES tenants (id) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS user_settings (
+  tenant_id       BIGINT UNSIGNED NOT NULL,
   user_id         BIGINT UNSIGNED NOT NULL,
   setting_key     VARCHAR(80)     NOT NULL,
   setting_value   JSON            NOT NULL,
   updated_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (user_id, setting_key),
-  CONSTRAINT fk_user_settings_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+  CONSTRAINT fk_user_settings_user FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS uploads (
   id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id       BIGINT UNSIGNED NOT NULL,
   user_id         BIGINT UNSIGNED NULL,
   kind            ENUM('avatar','book_cover','club_cover','course_cover','event_cover') NOT NULL,
-  storage_path    VARCHAR(500)    NOT NULL COMMENT 'Caminho relativo dentro de UPLOAD_DIR',
+  storage_path    VARCHAR(500)    NOT NULL COMMENT 'Caminho relativo em UPLOAD_DIR, começando pela pasta do tenant',
   mime_type       VARCHAR(100)    NOT NULL,
   size_bytes      INT UNSIGNED    NOT NULL,
   created_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   KEY idx_uploads_user (user_id),
+  KEY idx_uploads_tenant (tenant_id),
+  CONSTRAINT fk_uploads_tenant FOREIGN KEY (tenant_id) REFERENCES tenants (id) ON DELETE RESTRICT,
   CONSTRAINT fk_uploads_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -98,6 +222,7 @@ CREATE TABLE IF NOT EXISTS uploads (
 
 CREATE TABLE IF NOT EXISTS user_books (
   id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id       BIGINT UNSIGNED NOT NULL,
   user_id         BIGINT UNSIGNED NOT NULL,
   isbn13          VARCHAR(13)     NULL,
   title           VARCHAR(255)    NOT NULL,
@@ -113,14 +238,16 @@ CREATE TABLE IF NOT EXISTS user_books (
   updated_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uq_user_books_user_isbn (user_id, isbn13),
+  UNIQUE KEY uq_user_books_owner (user_id, id),
   KEY idx_user_books_user_status (user_id, status),
-  CONSTRAINT fk_user_books_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+  CONSTRAINT fk_user_books_user FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id) ON DELETE CASCADE,
   CONSTRAINT chk_user_books_page CHECK (total_pages IS NULL OR current_page <= total_pages),
   CONSTRAINT chk_user_books_rating CHECK (rating IS NULL OR rating BETWEEN 1 AND 5)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS book_notes (
   id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id       BIGINT UNSIGNED NOT NULL,
   user_book_id    BIGINT UNSIGNED NOT NULL,
   user_id         BIGINT UNSIGNED NOT NULL,
   page            INT UNSIGNED    NULL,
@@ -129,13 +256,14 @@ CREATE TABLE IF NOT EXISTS book_notes (
   updated_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   KEY idx_book_notes_book (user_book_id, created_at),
-  CONSTRAINT fk_book_notes_book FOREIGN KEY (user_book_id) REFERENCES user_books (id) ON DELETE CASCADE,
-  CONSTRAINT fk_book_notes_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+  CONSTRAINT fk_book_notes_book FOREIGN KEY (user_id, user_book_id) REFERENCES user_books (user_id, id) ON DELETE CASCADE,
+  CONSTRAINT fk_book_notes_user FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Cada registro nasce da página onde o usuário parou.
 CREATE TABLE IF NOT EXISTS reading_logs (
   id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id       BIGINT UNSIGNED NOT NULL,
   user_id         BIGINT UNSIGNED NOT NULL,
   user_book_id    BIGINT UNSIGNED NOT NULL,
   page_from       INT UNSIGNED    NOT NULL,
@@ -147,13 +275,14 @@ CREATE TABLE IF NOT EXISTS reading_logs (
   PRIMARY KEY (id),
   KEY idx_reading_logs_user_day (user_id, logged_on),
   KEY idx_reading_logs_book (user_book_id, created_at),
-  CONSTRAINT fk_reading_logs_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
-  CONSTRAINT fk_reading_logs_book FOREIGN KEY (user_book_id) REFERENCES user_books (id) ON DELETE CASCADE
+  CONSTRAINT fk_reading_logs_user FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id) ON DELETE CASCADE,
+  CONSTRAINT fk_reading_logs_book FOREIGN KEY (user_id, user_book_id) REFERENCES user_books (user_id, id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Meta diária: o usuário escolhe páginas ("10/20") ou minutos ("20 min").
 CREATE TABLE IF NOT EXISTS daily_goals (
   id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id       BIGINT UNSIGNED NOT NULL,
   user_id         BIGINT UNSIGNED NOT NULL,
   goal_type       ENUM('pages','minutes') NOT NULL,
   goal_value      INT UNSIGNED    NOT NULL,
@@ -161,7 +290,7 @@ CREATE TABLE IF NOT EXISTS daily_goals (
   created_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uq_daily_goals_user_from (user_id, effective_from),
-  CONSTRAINT fk_daily_goals_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+  CONSTRAINT fk_daily_goals_user FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id) ON DELETE CASCADE,
   CONSTRAINT chk_daily_goals_value CHECK (goal_value > 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -183,9 +312,11 @@ CREATE TABLE IF NOT EXISTS bible_versions (
 
 CREATE TABLE IF NOT EXISTS daily_missions (
   id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id       BIGINT UNSIGNED NOT NULL,
   mission_date    DATE            NOT NULL,
   bible_version_id BIGINT UNSIGNED NULL,
-  reference_label VARCHAR(80)     NOT NULL COMMENT 'Ex.: Salmos 119:105',
+  kind            ENUM('versiculo','anotacao') NOT NULL DEFAULT 'versiculo',
+  reference_label VARCHAR(80)     NULL COMMENT 'Ex.: Salmos 119:105',
   book_code       VARCHAR(10)     NULL,
   chapter         INT UNSIGNED    NULL,
   verse_start     INT UNSIGNED    NULL,
@@ -193,37 +324,44 @@ CREATE TABLE IF NOT EXISTS daily_missions (
   points          INT UNSIGNED    NOT NULL DEFAULT 1,
   created_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
-  UNIQUE KEY uq_daily_missions_date (mission_date),
+  UNIQUE KEY uq_daily_missions_date (tenant_id, mission_date),
+  UNIQUE KEY uq_daily_missions_tenant_id (tenant_id, id),
+  CONSTRAINT fk_daily_missions_tenant FOREIGN KEY (tenant_id) REFERENCES tenants (id) ON DELETE RESTRICT,
   CONSTRAINT fk_daily_missions_version FOREIGN KEY (bible_version_id) REFERENCES bible_versions (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS mission_completions (
   id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id       BIGINT UNSIGNED NOT NULL,
   user_id         BIGINT UNSIGNED NOT NULL,
   mission_id      BIGINT UNSIGNED NOT NULL,
   points_awarded  INT UNSIGNED    NOT NULL DEFAULT 1,
+  reflection      TEXT            NULL,
   completed_at    DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uq_mission_completions_user_mission (user_id, mission_id),
   KEY idx_mission_completions_user_time (user_id, completed_at),
-  CONSTRAINT fk_mission_completions_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
-  CONSTRAINT fk_mission_completions_mission FOREIGN KEY (mission_id) REFERENCES daily_missions (id) ON DELETE CASCADE
+  CONSTRAINT fk_mission_completions_user FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id) ON DELETE CASCADE,
+  CONSTRAINT fk_mission_completions_mission FOREIGN KEY (tenant_id, mission_id) REFERENCES daily_missions (tenant_id, id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Livro-caixa de pontos: missão +1, semana perfeita 10, conquistas, ajustes.
--- Nível é derivado: a cada 50 pontos. A chave única evita crédito duplicado.
+-- Nível é derivado: a cada 50 pontos. ref_id já traz a ocorrência (2026-W52),
+-- então a mesma semana não credita duas vezes e a seguinte credita normalmente.
+-- ref_* são obrigatórios: com NULL, a chave única deixaria passar duplicata.
 CREATE TABLE IF NOT EXISTS points_ledger (
   id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id       BIGINT UNSIGNED NOT NULL,
   user_id         BIGINT UNSIGNED NOT NULL,
   source          ENUM('daily_mission','perfect_week','achievement','manual') NOT NULL,
   points          INT             NOT NULL,
-  ref_type        VARCHAR(40)     NULL COMMENT 'Ex.: mission, week, achievement',
-  ref_id          VARCHAR(80)     NULL COMMENT 'Ex.: id da missão ou 2026-W01',
+  ref_type        VARCHAR(40)     NOT NULL COMMENT 'Ex.: mission, week, achievement',
+  ref_id          VARCHAR(80)     NOT NULL COMMENT 'Ex.: id da missão ou 2026-W01',
   created_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uq_points_ledger_ref (user_id, source, ref_type, ref_id),
   KEY idx_points_ledger_user_time (user_id, created_at),
-  CONSTRAINT fk_points_ledger_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+  CONSTRAINT fk_points_ledger_user FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS achievements (
@@ -232,6 +370,9 @@ CREATE TABLE IF NOT EXISTS achievements (
   name            VARCHAR(120)    NOT NULL,
   description     VARCHAR(255)    NULL,
   icon            VARCHAR(60)     NULL,
+  target          INT UNSIGNED    NOT NULL DEFAULT 1,
+  points          INT UNSIGNED    NULL COMMENT 'Valor no protótipo; só creditar após decisão do Fabio',
+  is_repeatable   TINYINT(1)      NOT NULL DEFAULT 0,
   sort_order      INT             NOT NULL DEFAULT 0,
   is_active       TINYINT(1)      NOT NULL DEFAULT 1,
   PRIMARY KEY (id),
@@ -240,14 +381,17 @@ CREATE TABLE IF NOT EXISTS achievements (
 
 CREATE TABLE IF NOT EXISTS user_achievements (
   id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id       BIGINT UNSIGNED NOT NULL,
   user_id         BIGINT UNSIGNED NOT NULL,
   achievement_id  BIGINT UNSIGNED NOT NULL,
+  occurrence_key  VARCHAR(40)     NOT NULL DEFAULT 'unica' COMMENT 'Ex.: 2026-W52, nivel-3, livro-12, 2026-12-28',
   unlocked_at     DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  celebrated_at   DATETIME        NULL COMMENT 'Celebração já exibida; não repete ao reabrir',
   shared_at       DATETIME        NULL,
   PRIMARY KEY (id),
-  UNIQUE KEY uq_user_achievements (user_id, achievement_id),
+  UNIQUE KEY uq_user_achievements (user_id, achievement_id, occurrence_key),
   KEY idx_user_achievements_user_time (user_id, unlocked_at),
-  CONSTRAINT fk_user_achievements_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+  CONSTRAINT fk_user_achievements_user FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id) ON DELETE CASCADE,
   CONSTRAINT fk_user_achievements_achievement FOREIGN KEY (achievement_id) REFERENCES achievements (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -257,7 +401,9 @@ CREATE TABLE IF NOT EXISTS user_achievements (
 
 CREATE TABLE IF NOT EXISTS clubs (
   id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id       BIGINT UNSIGNED NOT NULL,
   owner_id        BIGINT UNSIGNED NOT NULL,
+  church_id       BIGINT UNSIGNED NULL COMMENT 'NULL = todas as igrejas',
   name            VARCHAR(160)    NOT NULL,
   description     TEXT            NULL,
   book_title      VARCHAR(255)    NULL,
@@ -265,6 +411,9 @@ CREATE TABLE IF NOT EXISTS clubs (
   cover_url       VARCHAR(500)    NULL,
   invite_code     VARCHAR(40)     NOT NULL COMMENT 'Código do link /convite/CODIGO',
   capacity        INT UNSIGNED    NULL COMMENT 'Limite de vagas; ocupação exibida como 1/20',
+  cadence         ENUM('semanal','quinzenal','mensal') NULL,
+  weekday         TINYINT UNSIGNED NULL COMMENT '0 = domingo ... 6 = sábado',
+  format          ENUM('online','presencial','hibrido') NULL,
   is_private      TINYINT(1)      NOT NULL DEFAULT 1,
   status          ENUM('open','full','closed','archived') NOT NULL DEFAULT 'open',
   starts_on       DATE            NULL,
@@ -273,14 +422,17 @@ CREATE TABLE IF NOT EXISTS clubs (
   updated_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uq_clubs_invite_code (invite_code),
+  UNIQUE KEY uq_clubs_tenant_id (tenant_id, id),
   KEY idx_clubs_owner (owner_id),
   KEY idx_clubs_status (status),
-  CONSTRAINT fk_clubs_owner FOREIGN KEY (owner_id) REFERENCES users (id) ON DELETE RESTRICT,
+  CONSTRAINT fk_clubs_church FOREIGN KEY (tenant_id, church_id) REFERENCES churches (tenant_id, id) ON DELETE RESTRICT,
+  CONSTRAINT fk_clubs_owner FOREIGN KEY (tenant_id, owner_id) REFERENCES users (tenant_id, id) ON DELETE RESTRICT,
   CONSTRAINT chk_clubs_capacity CHECK (capacity IS NULL OR capacity > 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS club_members (
   id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id       BIGINT UNSIGNED NOT NULL,
   club_id         BIGINT UNSIGNED NOT NULL,
   user_id         BIGINT UNSIGNED NOT NULL,
   role            ENUM('owner','member') NOT NULL DEFAULT 'member',
@@ -290,12 +442,13 @@ CREATE TABLE IF NOT EXISTS club_members (
   PRIMARY KEY (id),
   UNIQUE KEY uq_club_members (club_id, user_id),
   KEY idx_club_members_user (user_id, status),
-  CONSTRAINT fk_club_members_club FOREIGN KEY (club_id) REFERENCES clubs (id) ON DELETE CASCADE,
-  CONSTRAINT fk_club_members_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+  CONSTRAINT fk_club_members_club FOREIGN KEY (tenant_id, club_id) REFERENCES clubs (tenant_id, id) ON DELETE CASCADE,
+  CONSTRAINT fk_club_members_user FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS club_meetings (
   id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id       BIGINT UNSIGNED NOT NULL,
   club_id         BIGINT UNSIGNED NOT NULL,
   title           VARCHAR(180)    NOT NULL,
   starts_at       DATETIME        NOT NULL,
@@ -306,11 +459,12 @@ CREATE TABLE IF NOT EXISTS club_meetings (
   created_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   KEY idx_club_meetings_club_time (club_id, starts_at),
-  CONSTRAINT fk_club_meetings_club FOREIGN KEY (club_id) REFERENCES clubs (id) ON DELETE CASCADE
+  CONSTRAINT fk_club_meetings_club FOREIGN KEY (tenant_id, club_id) REFERENCES clubs (tenant_id, id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS club_posts (
   id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id       BIGINT UNSIGNED NOT NULL,
   club_id         BIGINT UNSIGNED NOT NULL,
   author_id       BIGINT UNSIGNED NOT NULL,
   body            TEXT            NOT NULL,
@@ -318,21 +472,23 @@ CREATE TABLE IF NOT EXISTS club_posts (
   created_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
+  UNIQUE KEY uq_club_posts_tenant_id (tenant_id, id),
   KEY idx_club_posts_club_time (club_id, created_at),
-  CONSTRAINT fk_club_posts_club FOREIGN KEY (club_id) REFERENCES clubs (id) ON DELETE CASCADE,
-  CONSTRAINT fk_club_posts_author FOREIGN KEY (author_id) REFERENCES users (id) ON DELETE CASCADE
+  CONSTRAINT fk_club_posts_club FOREIGN KEY (tenant_id, club_id) REFERENCES clubs (tenant_id, id) ON DELETE CASCADE,
+  CONSTRAINT fk_club_posts_author FOREIGN KEY (tenant_id, author_id) REFERENCES users (tenant_id, id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS club_post_comments (
   id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id       BIGINT UNSIGNED NOT NULL,
   post_id         BIGINT UNSIGNED NOT NULL,
   author_id       BIGINT UNSIGNED NOT NULL,
   body            TEXT            NOT NULL,
   created_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   KEY idx_club_post_comments_post (post_id, created_at),
-  CONSTRAINT fk_club_post_comments_post FOREIGN KEY (post_id) REFERENCES club_posts (id) ON DELETE CASCADE,
-  CONSTRAINT fk_club_post_comments_author FOREIGN KEY (author_id) REFERENCES users (id) ON DELETE CASCADE
+  CONSTRAINT fk_club_post_comments_post FOREIGN KEY (tenant_id, post_id) REFERENCES club_posts (tenant_id, id) ON DELETE CASCADE,
+  CONSTRAINT fk_club_post_comments_author FOREIGN KEY (tenant_id, author_id) REFERENCES users (tenant_id, id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ----------------------------------------------------------------------------
@@ -341,10 +497,13 @@ CREATE TABLE IF NOT EXISTS club_post_comments (
 
 CREATE TABLE IF NOT EXISTS courses (
   id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id       BIGINT UNSIGNED NOT NULL,
   club_id         BIGINT UNSIGNED NULL COMMENT 'Aprender vive dentro do Clube',
   created_by      BIGINT UNSIGNED NOT NULL,
+  church_id       BIGINT UNSIGNED NULL COMMENT 'NULL = todas as igrejas',
   title           VARCHAR(180)    NOT NULL,
   description     TEXT            NULL,
+  format          ENUM('online','presencial','hibrido') NULL,
   cover_url       VARCHAR(500)    NULL,
   capacity        INT UNSIGNED    NULL,
   starts_at       DATETIME        NULL,
@@ -353,16 +512,44 @@ CREATE TABLE IF NOT EXISTS courses (
   created_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
+  UNIQUE KEY uq_courses_tenant_id (tenant_id, id),
   KEY idx_courses_club (club_id),
   KEY idx_courses_status_time (status, starts_at),
-  CONSTRAINT fk_courses_club FOREIGN KEY (club_id) REFERENCES clubs (id) ON DELETE SET NULL,
-  CONSTRAINT fk_courses_creator FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE RESTRICT
+  CONSTRAINT fk_courses_church FOREIGN KEY (tenant_id, church_id) REFERENCES churches (tenant_id, id) ON DELETE RESTRICT,
+  CONSTRAINT fk_courses_club FOREIGN KEY (tenant_id, club_id) REFERENCES clubs (tenant_id, id) ON DELETE RESTRICT,
+  CONSTRAINT fk_courses_creator FOREIGN KEY (tenant_id, created_by) REFERENCES users (tenant_id, id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS course_lessons (
+  id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id       BIGINT UNSIGNED NOT NULL,
+  course_id       BIGINT UNSIGNED NOT NULL,
+  position        INT UNSIGNED    NOT NULL,
+  title           VARCHAR(180)    NOT NULL,
+  body            TEXT            NULL,
+  video_url       VARCHAR(500)    NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_course_lessons_tenant_id (tenant_id, id),
+  KEY idx_course_lessons_order (course_id, position),
+  CONSTRAINT fk_course_lessons_course FOREIGN KEY (tenant_id, course_id) REFERENCES courses (tenant_id, id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS lesson_completions (
+  tenant_id       BIGINT UNSIGNED NOT NULL,
+  user_id         BIGINT UNSIGNED NOT NULL,
+  lesson_id       BIGINT UNSIGNED NOT NULL,
+  completed_at    DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id, lesson_id),
+  CONSTRAINT fk_lesson_completions_user FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id) ON DELETE CASCADE,
+  CONSTRAINT fk_lesson_completions_lesson FOREIGN KEY (tenant_id, lesson_id) REFERENCES course_lessons (tenant_id, id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS events (
   id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id       BIGINT UNSIGNED NOT NULL,
   club_id         BIGINT UNSIGNED NULL,
   created_by      BIGINT UNSIGNED NOT NULL,
+  church_id       BIGINT UNSIGNED NULL COMMENT 'NULL = todas as igrejas',
   title           VARCHAR(180)    NOT NULL,
   description     TEXT            NULL,
   cover_url       VARCHAR(500)    NULL,
@@ -375,14 +562,17 @@ CREATE TABLE IF NOT EXISTS events (
   created_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
+  UNIQUE KEY uq_events_tenant_id (tenant_id, id),
   KEY idx_events_club (club_id),
   KEY idx_events_status_time (status, starts_at),
-  CONSTRAINT fk_events_club FOREIGN KEY (club_id) REFERENCES clubs (id) ON DELETE SET NULL,
-  CONSTRAINT fk_events_creator FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE RESTRICT
+  CONSTRAINT fk_events_church FOREIGN KEY (tenant_id, church_id) REFERENCES churches (tenant_id, id) ON DELETE RESTRICT,
+  CONSTRAINT fk_events_club FOREIGN KEY (tenant_id, club_id) REFERENCES clubs (tenant_id, id) ON DELETE RESTRICT,
+  CONSTRAINT fk_events_creator FOREIGN KEY (tenant_id, created_by) REFERENCES users (tenant_id, id) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS enrollments (
   id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id       BIGINT UNSIGNED NOT NULL,
   user_id         BIGINT UNSIGNED NOT NULL,
   course_id       BIGINT UNSIGNED NULL,
   event_id        BIGINT UNSIGNED NULL,
@@ -394,10 +584,41 @@ CREATE TABLE IF NOT EXISTS enrollments (
   UNIQUE KEY uq_enrollments_event (user_id, event_id),
   KEY idx_enrollments_course (course_id, status),
   KEY idx_enrollments_event (event_id, status),
-  CONSTRAINT fk_enrollments_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
-  CONSTRAINT fk_enrollments_course FOREIGN KEY (course_id) REFERENCES courses (id) ON DELETE CASCADE,
-  CONSTRAINT fk_enrollments_event FOREIGN KEY (event_id) REFERENCES events (id) ON DELETE CASCADE,
+  CONSTRAINT fk_enrollments_user FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id) ON DELETE CASCADE,
+  CONSTRAINT fk_enrollments_course FOREIGN KEY (tenant_id, course_id) REFERENCES courses (tenant_id, id) ON DELETE CASCADE,
+  CONSTRAINT fk_enrollments_event FOREIGN KEY (tenant_id, event_id) REFERENCES events (tenant_id, id) ON DELETE CASCADE,
   CONSTRAINT chk_enrollments_one_target CHECK ((course_id IS NULL) <> (event_id IS NULL))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------------------------
+-- Mensagens do master para os usuários, com confirmação de leitura
+-- ----------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS messages (
+  id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id       BIGINT UNSIGNED NOT NULL,
+  author_id       BIGINT UNSIGNED NOT NULL,
+  title           VARCHAR(140)    NOT NULL,
+  body            TEXT            NOT NULL,
+  audience        ENUM('todos','alunos','moderadores') NOT NULL,
+  church_id       BIGINT UNSIGNED NULL COMMENT 'NULL = todas as igrejas',
+  sent_at         DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_messages_tenant_id (tenant_id, id),
+  CONSTRAINT fk_messages_author FOREIGN KEY (tenant_id, author_id) REFERENCES users (tenant_id, id) ON DELETE RESTRICT,
+  CONSTRAINT fk_messages_church FOREIGN KEY (tenant_id, church_id) REFERENCES churches (tenant_id, id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Destinatários gravados no envio: quem entra depois não recebe aviso antigo.
+CREATE TABLE IF NOT EXISTS message_recipients (
+  tenant_id       BIGINT UNSIGNED NOT NULL,
+  message_id      BIGINT UNSIGNED NOT NULL,
+  user_id         BIGINT UNSIGNED NOT NULL,
+  read_at         DATETIME        NULL,
+  PRIMARY KEY (message_id, user_id),
+  KEY idx_message_recipients_user (user_id, read_at),
+  CONSTRAINT fk_message_recipients_message FOREIGN KEY (tenant_id, message_id) REFERENCES messages (tenant_id, id) ON DELETE CASCADE,
+  CONSTRAINT fk_message_recipients_user FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ----------------------------------------------------------------------------
@@ -435,6 +656,7 @@ CREATE TABLE IF NOT EXISTS bible_verses (
 
 -- A Bíblia abre onde o usuário parou.
 CREATE TABLE IF NOT EXISTS bible_positions (
+  tenant_id       BIGINT UNSIGNED NOT NULL,
   user_id         BIGINT UNSIGNED NOT NULL,
   version_id      BIGINT UNSIGNED NOT NULL,
   book_id         BIGINT UNSIGNED NOT NULL,
@@ -442,24 +664,25 @@ CREATE TABLE IF NOT EXISTS bible_positions (
   verse           INT UNSIGNED    NOT NULL DEFAULT 1,
   updated_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (user_id),
-  CONSTRAINT fk_bible_positions_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+  CONSTRAINT fk_bible_positions_user FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id) ON DELETE CASCADE,
   CONSTRAINT fk_bible_positions_version FOREIGN KEY (version_id) REFERENCES bible_versions (id) ON DELETE RESTRICT,
   CONSTRAINT fk_bible_positions_book FOREIGN KEY (book_id) REFERENCES bible_books (id) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS bible_highlights (
   id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id       BIGINT UNSIGNED NOT NULL,
   user_id         BIGINT UNSIGNED NOT NULL,
   version_id      BIGINT UNSIGNED NOT NULL,
   book_id         BIGINT UNSIGNED NOT NULL,
   chapter         INT UNSIGNED    NOT NULL,
   verse_start     INT UNSIGNED    NOT NULL,
   verse_end       INT UNSIGNED    NOT NULL,
-  color_token     VARCHAR(30)     NOT NULL DEFAULT 'gold' COMMENT 'Token do design kit, nunca hex solto',
+  color_token     VARCHAR(30)     NOT NULL DEFAULT 'water' COMMENT 'Token do design kit; dourado é só de missão/conquista',
   created_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   KEY idx_bible_highlights_user_ref (user_id, book_id, chapter),
-  CONSTRAINT fk_bible_highlights_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+  CONSTRAINT fk_bible_highlights_user FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id) ON DELETE CASCADE,
   CONSTRAINT fk_bible_highlights_version FOREIGN KEY (version_id) REFERENCES bible_versions (id) ON DELETE CASCADE,
   CONSTRAINT fk_bible_highlights_book FOREIGN KEY (book_id) REFERENCES bible_books (id) ON DELETE CASCADE,
   CONSTRAINT chk_bible_highlights_range CHECK (verse_end >= verse_start)
@@ -467,6 +690,7 @@ CREATE TABLE IF NOT EXISTS bible_highlights (
 
 CREATE TABLE IF NOT EXISTS bible_notes (
   id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id       BIGINT UNSIGNED NOT NULL,
   user_id         BIGINT UNSIGNED NOT NULL,
   version_id      BIGINT UNSIGNED NULL,
   book_id         BIGINT UNSIGNED NOT NULL,
@@ -478,7 +702,7 @@ CREATE TABLE IF NOT EXISTS bible_notes (
   updated_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   KEY idx_bible_notes_user_ref (user_id, book_id, chapter),
-  CONSTRAINT fk_bible_notes_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+  CONSTRAINT fk_bible_notes_user FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id) ON DELETE CASCADE,
   CONSTRAINT fk_bible_notes_version FOREIGN KEY (version_id) REFERENCES bible_versions (id) ON DELETE SET NULL,
   CONSTRAINT fk_bible_notes_book FOREIGN KEY (book_id) REFERENCES bible_books (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -529,6 +753,7 @@ CREATE TABLE IF NOT EXISTS reading_plan_days (
 
 CREATE TABLE IF NOT EXISTS user_plan_checks (
   id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id       BIGINT UNSIGNED NOT NULL,
   user_id         BIGINT UNSIGNED NOT NULL,
   plan_year       SMALLINT UNSIGNED NOT NULL,
   day_number      SMALLINT UNSIGNED NOT NULL,
@@ -536,7 +761,7 @@ CREATE TABLE IF NOT EXISTS user_plan_checks (
   PRIMARY KEY (id),
   UNIQUE KEY uq_user_plan_checks (user_id, plan_year, day_number),
   KEY idx_user_plan_checks_user_year (user_id, plan_year),
-  CONSTRAINT fk_user_plan_checks_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+  CONSTRAINT fk_user_plan_checks_user FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id) ON DELETE CASCADE,
   CONSTRAINT fk_user_plan_checks_day FOREIGN KEY (day_number) REFERENCES reading_plan_days (day_number) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -544,8 +769,13 @@ CREATE TABLE IF NOT EXISTS user_plan_checks (
 -- Seed seguro de catálogos (sem texto de tradução em licenciamento)
 -- ----------------------------------------------------------------------------
 
+INSERT INTO tenants (id, slug, name, brand_tokens) VALUES
+  (1, 'mergulhando', 'Mergulhando na Palavra',
+   '{"action":"#1D4ED8","water":"#7FB0FF","abyss":"#071A3A","light":"#E8B84B"}')
+ON DUPLICATE KEY UPDATE slug = slug;
+
 INSERT INTO bible_versions (code, name, language, license_status, is_default, copyright_notice) VALUES
-  ('LIVRE', 'Bíblia Livre', 'pt-BR', 'available', 1, 'Texto de domínio/licença livre; manter aviso da fonte na importação.'),
+  ('LIVRE', 'Bíblia Livre', 'pt-BR', 'available', 1, 'Bíblia Livre (BLIVRE), © 2018 Diego Santos, Mario Sérgio e Marco Teles. CC BY 3.0 BR.'),
   ('ARA',   'Almeida Revista e Atualizada', 'pt-BR', 'licensing', 0, 'Em licenciamento. Não importar texto sem licença.'),
   ('NVI',   'Nova Versão Internacional', 'pt-BR', 'licensing', 0, 'Em licenciamento. Não importar texto sem licença.'),
   ('ARC',   'Almeida Revista e Corrigida', 'pt-BR', 'licensing', 0, 'Em licenciamento. Não importar texto sem licença.'),
@@ -556,17 +786,29 @@ ON DUPLICATE KEY UPDATE
   is_default = VALUES(is_default),
   copyright_notice = VALUES(copyright_notice);
 
-INSERT INTO achievements (code, name, description, icon, sort_order) VALUES
-  ('first_mission',   'Primeiro mergulho', 'Primeira missão do dia concluída.', 'waves', 10),
-  ('perfect_week',    'Semana perfeita',   'Sete dias seguidos de missão.', 'calendar-check', 20),
-  ('level_up',        'Subiu de nível',    'Novo nível alcançado.', 'arrow-up', 30),
-  ('book_finished',   'Livro concluído',   'Um livro terminado e compilado.', 'book-check', 40),
-  ('streak_7',        '7 dias',            'Sequência de 7 dias.', 'flame', 50),
-  ('streak_30',       '30 dias',           'Sequência de 30 dias.', 'flame', 60),
-  ('plan_half',       'Metade do plano',   'Metade do plano anual de leitura.', 'route', 70),
-  ('plan_finished',   'Plano concluído',   'Plano anual de leitura concluído.', 'flag', 80)
+-- As 12 primeiras vêm do protótipo. As demais já estavam no schema original e
+-- não têm pontos definidos (a semana perfeita credita 10 pelo points_ledger).
+INSERT INTO achievements (code, name, description, icon, target, points, is_repeatable, sort_order) VALUES
+  ('primeira-sessao', 'Primeira sessão',   'Primeira leitura registrada.',        'book-open',      1,   10, 0, 10),
+  ('tres-dias',       'Três dias',         'Leitura registrada em 3 dias.',       'flame',          3,   30, 0, 20),
+  ('cem-paginas',     'Cem páginas',       '100 páginas lidas no total.',         'files',          100, 40, 0, 30),
+  ('meta-diaria',     'Meta do dia',       'Meta diária cumprida.',               'target',         1,   25, 1, 40),
+  ('livro-concluido', 'Livro concluído',   'Um livro terminado, com compilado das anotações.', 'book-check', 1, 50, 1, 50),
+  ('biblioteca',      'Biblioteca',        '5 livros na biblioteca.',             'library',        5,   30, 0, 60),
+  ('clube',           'Clube',             'Participar de um clube de leitura.',  'users',          1,   20, 0, 70),
+  ('discussao',       'Discussão',         'Participar da discussão de um clube.', 'message-circle', 1,  15, 0, 80),
+  ('curso',           'Curso',             'Concluir um curso em Aprender.',      'graduation-cap', 1,   20, 0, 90),
+  ('evento',          'Evento',            'Participar de um evento.',            'calendar',       1,   20, 0, 100),
+  ('anotacoes',       'Anotações',         '3 anotações registradas.',            'pencil',         3,   25, 0, 110),
+  ('biblia-ano',      'Bíblia no ano',     '7 dias do plano anual de leitura.',   'route',          7,   30, 0, 120),
+  ('primeiro-mergulho', 'Primeiro mergulho', 'Primeira missão do dia concluída.', 'waves',          1,   NULL, 0, 130),
+  ('semana-perfeita', 'Semana perfeita',   'Sete dias seguidos de missão.',       'calendar-check', 7,   NULL, 1, 140),
+  ('subiu-de-nivel',  'Subiu de nível',    'Novo nível alcançado.',               'arrow-up',       1,   NULL, 1, 150),
+  ('sequencia-7',     '7 dias',            'Sequência de 7 dias.',                'flame',          7,   NULL, 0, 160),
+  ('sequencia-30',    '30 dias',           'Sequência de 30 dias.',               'flame',          30,  NULL, 0, 170),
+  ('plano-metade',    'Metade do plano',   'Metade do plano anual de leitura.',   'route',          183, NULL, 0, 180),
+  ('plano-concluido', 'Plano concluído',   'Plano anual de leitura concluído.',   'flag',           365, NULL, 1, 190)
 ON DUPLICATE KEY UPDATE
-  name = VALUES(name),
-  description = VALUES(description),
-  icon = VALUES(icon),
-  sort_order = VALUES(sort_order);
+  name = VALUES(name), description = VALUES(description), icon = VALUES(icon),
+  target = VALUES(target), points = VALUES(points),
+  is_repeatable = VALUES(is_repeatable), sort_order = VALUES(sort_order);

@@ -1,53 +1,115 @@
 import mysql from 'mysql2/promise';
-import { drizzle, type MySql2Database } from 'drizzle-orm/mysql2';
+import schemaSql from '../../database/schema.sql?raw';
 
 /**
- * Pool MySQL preguiçoso: só conecta quando alguma rota realmente usa o banco.
- * Assim o build e as páginas públicas funcionam mesmo sem DATABASE_URL,
- * e /api/health consegue reportar "banco não configurado" sem derrubar a app.
- *
- * A string de conexão vem de DATABASE_URL (ver .env.example).
- * Na Hostinger, o assistente de banco do hPanel preenche essa variável.
+ * Conexão com MySQL/MariaDB. Só conecta quando uma rota usa o banco.
+ * Na primeira conexão cria as tabelas que faltam (database/schema.sql é
+ * idempotente), então basta um banco vazio e a DATABASE_URL no painel.
  */
 
+type Valor = string | number | Buffer | null;
+export type Params = (Valor | Valor[])[];
+export type Linha = Record<string, any>;
+
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+/** Mudou o schema? Aumente a versão e trate a migração aditiva em `migrate`. */
+const SCHEMA_VERSION = 1;
+
 let pool: mysql.Pool | null = null;
-let dbInstance: MySql2Database | null = null;
+let ready: Promise<void> | null = null;
 
-export function isDatabaseConfigured(): boolean {
-  return Boolean(process.env.DATABASE_URL);
-}
+export const isDatabaseConfigured = () => Boolean(process.env.DATABASE_URL);
 
-export function getPool(): mysql.Pool {
-  if (!process.env.DATABASE_URL) {
-    throw new Error('DATABASE_URL não configurada. Veja .env.example.');
-  }
+function getPool(): mysql.Pool {
+  const url = process.env.DATABASE_URL;
+  if (!url) throw new Error('DATABASE_URL não configurada.');
   if (!pool) {
     pool = mysql.createPool({
-      uri: process.env.DATABASE_URL,
-      waitForConnections: true,
+      uri: url,
       connectionLimit: 10,
-      queueLimit: 0,
-      charset: 'utf8mb4',
+      charset: 'utf8mb4_unicode_ci',
       timezone: 'Z',
+      dateStrings: true,
+      // MySQL 8 exige TLS ou troca de chave. No loopback a chave não sai da máquina.
+      ...(LOCAL_HOSTS.has(new URL(url).hostname)
+        ? { allowPublicKeyRetrieval: true }
+        : { ssl: { rejectUnauthorized: true, minVersion: 'TLSv1.2' } }),
+    });
+    pool.on('connection', (connection) => {
+      connection.query("SET time_zone = '+00:00'");
     });
   }
   return pool;
 }
 
-/** Instância Drizzle sobre o mesmo pool, para as rotas /api futuras. */
-export function getDb(): MySql2Database {
-  if (!dbInstance) {
-    dbInstance = drizzle(getPool());
-  }
-  return dbInstance;
-}
-
-/** Teste simples de conexão, usado por /api/health. */
-export async function pingDatabase(): Promise<boolean> {
+async function migrate(): Promise<void> {
   const connection = await getPool().getConnection();
   try {
-    await connection.ping();
-    return true;
+    await connection.query("SELECT GET_LOCK('mergulhando_schema', 60)");
+    await connection.query('CREATE TABLE IF NOT EXISTS schema_version (version INT NOT NULL PRIMARY KEY, applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)');
+    const [rows] = await connection.query<mysql.RowDataPacket[]>('SELECT MAX(version) AS version FROM schema_version');
+    if ((rows[0]?.version ?? 0) >= SCHEMA_VERSION) return;
+
+    const [old] = await connection.query<mysql.RowDataPacket[]>(
+      "SELECT (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'users') AS has_users, (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'users' AND column_name = 'tenant_id') AS has_tenant",
+    );
+    if (old[0].has_users && !old[0].has_tenant) throw new Error('SCHEMA_ANTIGO: use um banco novo e vazio.');
+
+    const statements = schemaSql.replace(/^\s*--.*$/gm, '').split(/;\s*(?:\n|$)/).map((sql) => sql.trim()).filter(Boolean);
+    for (const sql of statements) await connection.query(sql);
+    await connection.query('INSERT IGNORE INTO schema_version (version) VALUES (?)', [SCHEMA_VERSION]);
+  } finally {
+    await connection.query("SELECT RELEASE_LOCK('mergulhando_schema')").catch(() => {});
+    connection.release();
+  }
+}
+
+function ensureReady(): Promise<void> {
+  ready ??= migrate().catch((error) => {
+    ready = null;
+    throw error;
+  });
+  return ready;
+}
+
+export interface Consulta {
+  linhas(sql: string, params?: Params): Promise<Linha[]>;
+  uma(sql: string, params?: Params): Promise<Linha | undefined>;
+  /** Devolve linhas afetadas e o id gerado. */
+  gravar(sql: string, params?: Params): Promise<{ afetadas: number; id: number }>;
+}
+
+function consultaDe(executor: () => Promise<mysql.Pool | mysql.PoolConnection>): Consulta {
+  const linhas: Consulta['linhas'] = async (sql, params = []) => {
+    const [rows] = await (await executor()).query<mysql.RowDataPacket[]>(sql, params);
+    return rows;
+  };
+  return {
+    linhas,
+    uma: async (sql, params) => (await linhas(sql, params))[0],
+    gravar: async (sql, params = []) => {
+      const [result] = await (await executor()).query<mysql.ResultSetHeader>(sql, params);
+      return { afetadas: result.affectedRows, id: result.insertId };
+    },
+  };
+}
+
+export const db: Consulta = consultaDe(async () => {
+  await ensureReady();
+  return getPool();
+});
+
+export async function transacao<T>(trabalho: (tx: Consulta) => Promise<T>): Promise<T> {
+  await ensureReady();
+  const connection = await getPool().getConnection();
+  try {
+    await connection.beginTransaction();
+    const result = await trabalho(consultaDe(async () => connection));
+    await connection.commit();
+    return result;
+  } catch (error) {
+    await connection.rollback();
+    throw error;
   } finally {
     connection.release();
   }

@@ -1,0 +1,13 @@
+---
+import Base from '../layouts/Base.astro';
+import DefinirAcesso from '../components/Conta';
+import { isDatabaseConfigured } from '../lib/db';
+
+export const prerender = false;
+
+if (!isDatabaseConfigured()) return Astro.redirect('/app');
+---
+
+<Base titulo="Primeiro acesso · Mergulhando na Palavra">
+  <DefinirAcesso client:load />
+</Base>

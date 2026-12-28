@@ -1,147 +1,76 @@
+import { hojeIso, somarDias } from './datas';
+import type { AppState, BookStatus } from './tipos';
+
 /**
- * Camada de dados do app (etapa local).
- *
- * Hoje persiste em localStorage, no aparelho. Na etapa MySQL, esta é a
- * única fronteira a trocar: as telas consomem `AppState` e as funções
- * daqui, sem saber onde os dados moram. Os dados iniciais são de
- * demonstração, fiéis ao protótipo (livro 50/217, 2 clubes, 2 pontos,
- * meta 20 págs), sem nenhum dado pessoal real: sem e-mail, sem senha,
- * sem código de convite, sem foto.
+ * Modo demonstração: usado só enquanto a hospedagem não tem banco configurado.
+ * Os dados ficam no aparelho. Com DATABASE_URL, o app usa /api/app.
  */
 
-export type BookStatus = 'Na fila' | 'Em jornada' | 'Concluído' | 'Pausado';
+const KEY = 'mergulhando-demo-v2';
+export const SESSION_KEY = 'mergulhando-sessao-v1';
+export const levelOf = (points: number): number => Math.floor(points / 50) + 1;
 
-export interface BookNote {
-  id: string;
-  page: number | null;
-  text: string;
-  date: string; // ISO yyyy-mm-dd
-}
-
-export interface Book {
-  id: string;
-  title: string;
-  author: string;
-  isbn: string;
-  totalPages: number;
-  currentPage: number;
-  status: BookStatus;
-  rating: number | null;
-  startedAt: string | null;
-  notes: BookNote[];
-}
-
-export interface Club {
-  id: string;
-  name: string;
-  book: string;
-  cadence: string;
-  occupied: number;
-  capacity: number | null;
-  members: string[];
-}
-
-export interface MissionDay {
-  date: string; // ISO yyyy-mm-dd
-  done: boolean;
-}
-
-export interface AppState {
-  user: { name: string; photo: string | null };
-  points: number;
-  goal: { kind: 'pages' | 'minutes'; value: number; todayPages: number; todayMinutes: number };
-  books: Book[];
-  clubs: Club[];
-  missions: MissionDay[]; // histórico, mais recente por último
-  bible: { book: string; chapter: number };
-  theme: 'light' | 'dark';
-}
-
-const KEY = 'mergulhando-app-v1';
-
-function isoDaysAgo(days: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() - days);
-  return d.toISOString().slice(0, 10);
-}
-
-export function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
-export function seedState(): AppState {
+function seedState(): AppState {
+  const hoje = hojeIso();
   return {
-    user: { name: 'Fabio', photo: null },
+    user: { name: 'Fabio', photo: null, role: 'aluno' },
     points: 2,
     goal: { kind: 'pages', value: 20, todayPages: 10, todayMinutes: 0 },
-    books: [
-      {
-        id: 'vida-intelectual',
-        title: 'A vida intelectual: seu espírito, suas condições, seus métodos',
-        author: 'Antonin-Dalmace Sertillanges',
-        isbn: '9788594090195',
-        totalPages: 217,
-        currentPage: 50,
-        status: 'Em jornada',
-        rating: 5,
-        startedAt: isoDaysAgo(1),
-        notes: [
-          { id: 'n1', page: 32, text: 'A vocação intelectual pede recolhimento e constância.', date: isoDaysAgo(1) },
-          { id: 'n2', page: 50, text: 'Separar um horário fixo muda tudo.', date: todayIso() },
-        ],
-      },
-    ],
+    books: [{
+      id: 'vida-intelectual', title: 'A vida intelectual: seu espírito, suas condições, seus métodos', author: 'Antonin-Dalmace Sertillanges',
+      isbn: '9788594090195', totalPages: 217, currentPage: 50, status: 'Em jornada', rating: 5, startedAt: somarDias(hoje, -1), notes: [],
+    }],
     clubs: [
-      {
-        id: 'clube-celula',
-        name: 'Clube da célula',
-        book: 'Célula forte',
-        cadence: 'Segundas · online',
-        occupied: 1,
-        capacity: null,
-        members: ['Fabio'],
-      },
-      {
-        id: 'clube-negocios',
-        name: 'Clube de negócios',
-        book: 'Estratégia e gestão',
-        cadence: 'Quinzenal · híbrido',
-        occupied: 1,
-        capacity: 20,
-        members: ['Fabio'],
-      },
+      { id: 'clube-celula', name: 'Clube da célula', book: 'Célula forte', cadence: 'Segundas · online', occupied: 1, capacity: null, members: ['Fabio'] },
+      { id: 'clube-negocios', name: 'Clube de negócios', book: 'Estratégia e gestão', cadence: 'Quinzenal · híbrido', occupied: 1, capacity: 20, members: ['Fabio'] },
     ],
-    missions: [
-      { date: isoDaysAgo(2), done: true },
-      { date: isoDaysAgo(1), done: true },
-    ],
-    bible: { book: 'Salmos', chapter: 1 },
+    courses: [],
+    messages: [],
+    missions: [{ date: somarDias(hoje, -2), done: true }, { date: somarDias(hoje, -1), done: true }],
+    bible: { book: 'PSA', chapter: 1 },
     theme: 'light',
   };
 }
 
 export function loadState(): AppState {
   try {
-    const raw = localStorage.getItem(KEY);
-    if (!raw) return seedState();
-    const parsed = JSON.parse(raw) as AppState;
-    if (!parsed || !Array.isArray(parsed.books)) return seedState();
-    return { ...seedState(), ...parsed };
-  } catch {
-    return seedState();
-  }
+    const salvo = JSON.parse(localStorage.getItem(KEY) ?? 'null');
+    if (Array.isArray(salvo?.books)) return { ...seedState(), ...salvo };
+  } catch { /* volta ao inicial */ }
+  return seedState();
 }
 
 export function saveState(state: AppState): void {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(state));
-  } catch {
-    // armazenamento cheio/indisponível: o app segue em memória
-  }
+  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* segue em memória */ }
 }
 
-export const SESSION_KEY = 'mergulhando-sessao-v1';
+type Dados = Record<string, any>;
 
-export function levelOf(points: number): number {
-  return Math.floor(points / 50) + 1;
+/** As mesmas ações do servidor, aplicadas ao estado local. */
+export function aplicarLocal(s: AppState, acao: string, d: Dados): { estado: AppState; resultado: unknown } {
+  const livro = (muda: (b: AppState['books'][number]) => Partial<AppState['books'][number]>) => ({ ...s, books: s.books.map((b) => (b.id === d.livro ? { ...b, ...muda(b) } : b)) });
+  const ok = (estado: AppState, resultado: unknown = null) => ({ estado, resultado });
+  const hoje = hojeIso();
+  switch (acao) {
+    case 'missaoConcluir':
+      return ok(s.missions.some((m) => m.date === hoje) ? s : { ...s, points: s.points + 1, missions: [...s.missions, { date: hoje, done: true }] });
+    case 'livroAdicionar': {
+      const id = `livro-${Date.now()}`;
+      return ok({ ...s, books: [{ id, title: d.titulo, author: d.autor, isbn: d.isbn, totalPages: d.paginas, currentPage: d.status === 'Concluído' ? d.paginas : 0, status: d.status, rating: null, startedAt: d.status === 'Na fila' ? null : hoje, notes: [] }, ...s.books] }, { novo: id });
+    }
+    case 'leituraRegistrar': {
+      const atual = s.books.find((b) => b.id === d.livro)!;
+      const alvo = Math.min(d.pagina, atual.totalPages);
+      const status: BookStatus = alvo >= atual.totalPages ? 'Concluído' : atual.status === 'Pausado' ? 'Pausado' : 'Em jornada';
+      return ok({ ...livro(() => ({ currentPage: alvo, status })), goal: { ...s.goal, todayPages: s.goal.todayPages + Math.max(0, alvo - atual.currentPage), todayMinutes: s.goal.todayMinutes + (d.minutos || 0) } });
+    }
+    case 'livroStatus': return ok(livro(() => ({ status: d.status })));
+    case 'notaAdicionar': return ok(livro((b) => ({ notes: [...b.notes, { id: `n${Date.now()}`, page: b.currentPage, text: d.texto, date: hoje }] })));
+    case 'perfilSalvar': return ok({ ...s, user: { ...s.user, name: d.nome } });
+    case 'fotoSalvar': return ok({ ...s, user: { ...s.user, photo: d.foto } });
+    case 'metaSalvar': return ok({ ...s, goal: { ...s.goal, kind: d.tipo, value: d.valor } });
+    case 'temaSalvar': return ok({ ...s, theme: d.tema });
+    case 'bibliaPosicao': return ok({ ...s, bible: { book: d.livro, chapter: d.capitulo } });
+    default: throw new Error('Disponível quando o banco de dados for ligado.');
+  }
 }

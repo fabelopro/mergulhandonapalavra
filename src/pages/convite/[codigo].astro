@@ -1,14 +1,19 @@
 ---
 export const prerender = false;
 
-// Placeholder da página pública de convite do clube.
-// Na migração completa, esta rota busca a turma pelo código no MySQL
-// e monta título/descrição/Open Graph com nome da turma e ocupação ("1/20"),
-// sem expor dados privados dos membros.
-const { codigo } = Astro.params;
-const title = 'Convite · Clube de leitura';
-const description = 'Você foi convidado para um clube de leitura do Mergulhando na Palavra.';
-const canonical = new URL(`/convite/${codigo ?? ''}`, Astro.site);
+import { db, isDatabaseConfigured } from '../../lib/db';
+import { TENANT } from '../../server/conta';
+
+// Público: só nome da turma, livro e se há vaga. Nunca mostra membros.
+const codigo = (Astro.params.codigo ?? '').toUpperCase().slice(0, 40);
+const clube = isDatabaseConfigured()
+  ? await db.uma("SELECT c.name, c.book_title, c.capacity, (SELECT COUNT(*) FROM club_members m WHERE m.club_id = c.id AND m.status = 'active') AS membros FROM clubs c WHERE c.tenant_id = ? AND c.invite_code = ? AND c.status = 'open'", [TENANT, codigo]).catch(() => undefined)
+  : undefined;
+if (!clube) Astro.response.status = 404;
+const cheia = Boolean(clube?.capacity && clube.membros >= clube.capacity);
+const title = clube ? `${clube.name} · Mergulhando na Palavra` : 'Convite · Mergulhando na Palavra';
+const description = clube ? `Você foi convidado para esta turma${clube.book_title ? `. Leitura: ${clube.book_title}` : ''}.` : 'Este convite não vale mais.';
+const canonical = new URL(`/convite/${codigo}`, Astro.site);
 const ogImage = new URL('/og.png', Astro.site);
 ---
 
@@ -30,11 +35,13 @@ const ogImage = new URL('/og.png', Astro.site);
   <body>
     <main>
       <p class="eyebrow">Clube de leitura</p>
-      <h1>Você foi convidado</h1>
+      <h1>{clube ? clube.name : 'Este convite não vale mais'}</h1>
       <p class="lead">
-        Entre com seu cadastro mínimo e caminhe junto na leitura.
+        {!clube && 'Peça um novo link ao seu líder.'}
+        {clube && cheia && 'Esta turma está completa.'}
+        {clube && !cheia && (clube.book_title ? `Vamos ler juntos: ${clube.book_title}.` : 'Você foi convidado para ler junto.')}
       </p>
-      <a class="button" href="/app">Entrar no clube</a>
+      {clube && !cheia && <a class="button" href={`/app?convite=${codigo}`}>Entrar na turma</a>}
     </main>
     <style>
       body {
@@ -45,6 +52,8 @@ const ogImage = new URL('/og.png', Astro.site);
       }
       @media (prefers-color-scheme: dark) {
         body { background: #05090f; color: #edf3ff; }
+        .lead { color: #a8b8cf; }
+        .eyebrow { color: #7fb0ff; }
       }
       main { max-width: 640px; margin: 0 auto; padding: 48px 20px 64px; }
       .eyebrow {

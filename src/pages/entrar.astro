@@ -1,0 +1,10 @@
+---
+import { isDatabaseConfigured } from '../lib/db';
+import { usuarioAtual } from '../server/conta';
+
+export const prerender = false;
+
+/** Leva cada pessoa para o lugar certo conforme o perfil. */
+const usuario = isDatabaseConfigured() ? await usuarioAtual(Astro.cookies).catch(() => null) : null;
+return Astro.redirect(usuario && usuario.papel !== 'aluno' ? '/painel' : '/app');
+---

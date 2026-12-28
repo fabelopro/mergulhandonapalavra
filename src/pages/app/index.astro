@@ -1,25 +1,14 @@
 ---
+import Base from '../../layouts/Base.astro';
 import AppShell from '../../components/AppShell';
+import { isDatabaseConfigured } from '../../lib/db';
 
 export const prerender = false;
+
+const modo = isDatabaseConfigured() ? 'servidor' : 'demo';
+const convite = Astro.url.searchParams.get('convite')?.slice(0, 40) || undefined;
 ---
 
-<!doctype html>
-<html lang="pt-BR">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="robots" content="noindex" />
-    <title>Mergulhando na Palavra</title>
-    <meta name="theme-color" content="#1d4ed8" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap"
-      rel="stylesheet"
-    />
-  </head>
-  <body>
-    <AppShell client:load />
-  </body>
-</html>
+<Base titulo="Mergulhando na Palavra">
+  <AppShell client:load modo={modo} convite={convite} />
+</Base>

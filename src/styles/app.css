@@ -118,7 +118,8 @@ h2.block { font-size: 15px; font-weight: 700; margin: 26px 0 10px; }
 .home-head { display: flex; align-items: center; gap: 14px; margin-bottom: 20px; }
 .home-head .who { flex: 1; min-width: 0; }
 .home-head .hello { font-size: 18px; font-weight: 800; margin: 0; }
-.home-head .date { color: var(--muted); font-size: 13px; margin: 2px 0 0; text-transform: capitalize; }
+.home-head .date { color: var(--muted); font-size: 13px; margin: 2px 0 0; }
+.home-head .date::first-letter, .capitular::first-letter { text-transform: uppercase; }
 .avatar-btn { background: none; border: 0; padding: 0; min-height: 44px; }
 
 /* herói azul (um por tela) */
@@ -147,7 +148,7 @@ h2.block { font-size: 15px; font-weight: 700; margin: 26px 0 10px; }
   font-family: var(--font-serif); font-weight: 600; font-size: 12px; line-height: 1.25;
   display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
 }
-.cover-large .cover-title { font-size: 16px; }
+.cover-large .cover-title { font-size: 14px; }
 .cover-author { margin-top: auto; font-size: 9px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
 .hero .cover { background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.25); color: #fff; }
 .hero .cover-author { color: var(--water); }
@@ -272,3 +273,33 @@ h2.block { font-size: 15px; font-weight: 700; margin: 26px 0 10px; }
 .seg button[aria-pressed='true'] { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
 .empty { text-align: center; padding: 28px 18px; }
 .empty p { color: var(--muted); line-height: 1.55; margin: 8px 0 16px; }
+
+/* conta, mensagens, cursos */
+.check { display: flex; gap: 10px; align-items: flex-start; margin: 4px 0 18px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.check input { width: 20px; height: 20px; flex: none; margin: 0; accent-color: var(--action); }
+.btn:disabled, .btn-ghost:disabled { opacity: 0.55; cursor: default; }
+.demo-tag { margin: 0 0 14px; font-size: 13px; color: var(--muted); text-align: center; }
+.toast {
+  position: fixed; left: 16px; right: 16px; bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 30;
+  max-width: 480px; margin: 0 auto; padding: 14px 18px; border-radius: var(--radius-s);
+  background: var(--text); color: var(--bg); font-size: 14px; font-weight: 600; box-shadow: var(--shadow);
+}
+.bell { position: relative; width: 44px; height: 44px; border: 0; background: none; color: var(--text); display: grid; place-items: center; }
+.bell svg { width: 24px; height: 24px; }
+.bell span {
+  position: absolute; top: 3px; right: 2px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
+  background: var(--action); color: #fff; font-size: 11px; font-weight: 800; line-height: 18px; text-align: center;
+}
+.convite-form { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; }
+.convite-form .field { flex: 1; min-width: 180px; margin: 0; }
+.convite-form .btn-ghost { min-height: 48px; }
+.texto { white-space: pre-line; line-height: 1.6; overflow-wrap: anywhere; }
+.aula { margin-bottom: 12px; }
+.aula summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; font-weight: 700; cursor: pointer; list-style: none; }
+.aula summary::-webkit-details-marker { display: none; }
+.aula summary small { display: block; font-weight: 400; margin-top: 2px; }
+.aula[open] summary { margin-bottom: 12px; }
+.aula a { color: var(--action); font-weight: 700; }
+[data-theme='dark'] .aula a { color: var(--water); }
+.nova { flex: none; font-size: 12px; font-weight: 800; color: var(--action); }
+[data-theme='dark'] .nova { color: var(--water); }

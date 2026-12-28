@@ -1,29 +1,19 @@
 import type { APIRoute } from 'astro';
-import { isDatabaseConfigured, pingDatabase } from '../../lib/db';
+import { db, isDatabaseConfigured } from '../../lib/db';
+import { responder } from '../../server/http';
 
 export const prerender = false;
 
-/**
- * GET /api/health
- * - 200 { ok: true,  db: "ok" }              -> app e banco respondendo
- * - 200 { ok: true,  db: "not_configured" }  -> app no ar, falta DATABASE_URL
- * - 503 { ok: false, db: "error" }           -> banco configurado, mas não responde
- * Nunca devolve credenciais nem detalhes internos do erro.
- */
+/** Saúde do app e do banco, com o próximo passo da configuração. Sem segredos. */
 export const GET: APIRoute = async () => {
-  const base = {
-    app: 'mergulhando-na-palavra',
-    time: new Date().toISOString(),
-  };
-
-  if (!isDatabaseConfigured()) {
-    return Response.json({ ...base, ok: true, db: 'not_configured' });
-  }
-
+  if (!isDatabaseConfigured()) return responder({ ok: true, db: 'not_configured', falta: ['DATABASE_URL'] });
   try {
-    await pingDatabase();
-    return Response.json({ ...base, ok: true, db: 'ok' });
-  } catch {
-    return Response.json({ ...base, ok: false, db: 'error' }, { status: 503 });
+    const mestre = await db.uma("SELECT id FROM users WHERE role = 'master' LIMIT 1");
+    const falta = mestre ? [] : ['MASTER_EMAIL', 'SETUP_CODE'].filter((nome) => !process.env[nome]);
+    return responder({ ok: true, db: 'ok', master: mestre ? 'criado' : 'aguardando /primeiro-acesso', ...(falta.length && { falta }) });
+  } catch (erro) {
+    const { code, message } = erro as { code?: string; message: string };
+    console.error('[health]', code ?? '', message);
+    return responder({ ok: false, db: 'error', motivo: message.startsWith('SCHEMA_ANTIGO') ? 'banco com estrutura antiga: use um banco vazio' : (code ?? 'desconhecido') }, 503);
   }
 };
