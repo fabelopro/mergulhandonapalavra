@@ -106,6 +106,8 @@ export function PlanoAnual({ state, agir, onLer, onBack }: { state: AppState; ag
   const linha = (n: number) => <LeituraDoPlano key={n} n={n} rotulo={formatarDia(somarDias(start, n - 1), { weekday: 'long', day: 'numeric', month: 'long' })} state={state} agir={agir} onLer={onLer} />;
   const n = diaDoPlano(start, dia);
   const resto = atrasados.filter((d) => d !== n);
+  // A partir do dia aberto no calendário: mudar o dia muda a lista.
+  const proximos = Array.from({ length: 21 }, (_, i) => n + 1 + i).filter((d) => d <= DIAS_DO_PLANO);
   return (
     <>
       <header className="topo barra"><button className="icone" onClick={onBack} aria-label="Voltar para o Início"><Icone nome="volta" /></button><h1>A Bíblia em um ano</h1><span className="icone" /></header>
@@ -133,6 +135,23 @@ export function PlanoAnual({ state, agir, onLer, onBack }: { state: AppState; ag
         <div>
       <section className="leituras">{linha(n)}</section>
       {resto.length > 0 && <section className="turmas"><h2>Para recuperar</h2><div className="leituras">{resto.slice(0, 10).map(linha)}</div></section>}
+      {proximos.length > 0 && (
+        <section className="turmas proximos">
+          <h2>{proximos.length === 1 ? 'Último dia' : `Próximos ${proximos.length} dias`}</h2>
+          <ol>
+            {proximos.map((d) => {
+              const data = somarDias(start, d - 1);
+              return (
+                <li key={d} className={feitos.has(d) ? 'lido' : ''}>
+                  <time dateTime={data}>{formatarDia(data, { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\./g, '')}</time>
+                  <span>{leituraDoDia(d).map((t) => <button type="button" key={`${t.livro}${t.de}`} onClick={() => onLer({ book: t.livro, chapter: t.de })}>{nomeDoTrecho(t)}</button>)}</span>
+                  {feitos.has(d) && <Icone nome="certo" tamanho={18} />}
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      )}
       <button className="btn-subtle sair-clube" onClick={() => recomecar(state, agir, hoje)}>Recomeçar o plano hoje</button>
         </div>
       </div>

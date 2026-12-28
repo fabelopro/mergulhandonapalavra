@@ -970,6 +970,16 @@ a.btn-ghost { text-decoration: none; }
 .capas-achadas button[aria-pressed='true'] { border-color: var(--action); }
 .capas-achadas img { width: 62px; height: 92px; object-fit: cover; border-radius: 6px; background: var(--surface-2); }
 
+.proximos ol { margin: 8px 0 0; padding: 0; list-style: none; }
+.proximos li { display: grid; grid-template-columns: 104px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 48px; border-top: 1px solid var(--border); }
+.proximos li:first-child { border-top: 0; }
+.proximos time { color: var(--muted); font-size: 15px; font-variant-numeric: tabular-nums; }
+.proximos li > span { display: flex; flex-wrap: wrap; column-gap: 18px; }
+.proximos button { min-height: 44px; padding: 0; border: 0; background: none; color: var(--text); font-size: 16px; font-weight: 600; text-align: left; }
+.proximos button:hover { color: var(--action); }
+[data-theme='dark'] .proximos button:hover { color: var(--water); }
+.proximos .lido button { color: var(--muted); font-weight: 400; }
+.proximos svg { color: var(--gold-ink); }
 .pergunta-prazo { margin: 26px 0 8px; }
 .pergunta-prazo h2 { margin: 0 4px 12px; font-family: var(--font-serif); font-size: 24px; line-height: 1.2; font-weight: 600; }
 .prazo-opcoes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
