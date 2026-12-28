@@ -25,6 +25,9 @@ const ogImage = new URL('/og.png', Astro.site);
     <meta property="og:image" content={ogImage} />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="theme-color" content="#1d4ed8" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" rel="stylesheet" />
   </head>
   <body>
     <main>
@@ -41,8 +44,7 @@ const ogImage = new URL('/og.png', Astro.site);
       <section class="card" aria-label="Como funciona">
         <h2>Onde você parou</h2>
         <p>
-          Seu livro, sua página, sua meta do dia em uma marcação só:
-          <strong>10/20</strong> ou <strong>20 min</strong>.
+          <strong>50/217</strong> · <strong>10/20</strong>
         </p>
       </section>
     </main>
@@ -71,7 +73,7 @@ const ogImage = new URL('/og.png', Astro.site);
         margin: 0;
         background: var(--bg);
         color: var(--text);
-        font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+        font-family: 'Figtree', system-ui, -apple-system, 'Segoe UI', sans-serif;
       }
       main {
         max-width: 720px;
@@ -87,7 +89,7 @@ const ogImage = new URL('/og.png', Astro.site);
         color: var(--action);
       }
       h1 {
-        font-family: Georgia, 'Times New Roman', serif;
+        font-family: 'Newsreader', Georgia, 'Times New Roman', serif;
         font-size: clamp(34px, 7vw, 52px);
         line-height: 1.08;
         margin: 10px 0 14px;

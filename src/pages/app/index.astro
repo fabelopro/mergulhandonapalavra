@@ -10,24 +10,16 @@ export const prerender = false;
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex" />
-    <title>App · Mergulhando na Palavra</title>
+    <title>Mergulhando na Palavra</title>
     <meta name="theme-color" content="#1d4ed8" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap"
+      rel="stylesheet"
+    />
   </head>
   <body>
-    <main>
-      <AppShell client:load />
-    </main>
-    <style>
-      body {
-        margin: 0;
-        background: #f6f8fb;
-        color: #071a3a;
-        font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
-      }
-      @media (prefers-color-scheme: dark) {
-        body { background: #05090f; color: #edf3ff; }
-      }
-      main { max-width: 960px; margin: 0 auto; padding: 32px 20px 64px; }
-    </style>
+    <AppShell client:load />
   </body>
 </html>
