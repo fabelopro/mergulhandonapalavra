@@ -4,19 +4,19 @@ import { formatarDia, hojeIso, inicioDaSemana, somarDias } from '../lib/datas';
 import { DIAS_DO_PLANO, leituraDoDia, nomeDoTrecho } from '../lib/plano';
 import { versoDoDia } from '../lib/versiculos';
 import { nivelDe, PONTOS, sequencia } from '../lib/pontos';
-import { PartilharVersiculo, type Destino } from './Biblia';
+import type { Destino } from './Biblia';
+import { Garrafa } from './Garrafa';
 import { Calendario } from './Calendario';
 import { metaDeHoje, type Agir } from './Livros';
 import { Icone } from './brand';
 import { Objetivos } from './Objetivos';
 
-/** Missão do dia e, depois dela, "Espalhe a Palavra". */
+/** Missão do dia e, depois dela, a garrafa com "Espalhe a Palavra". */
 export function MissaoDeHoje({ state, agir, onMission, comReflexao = false }: { state: AppState; agir: Agir; onMission: () => void; comReflexao?: boolean }) {
   const hoje = hojeIso();
   const verso = versoDoDia(hoje);
   const feita = state.missions.find((m) => m.date === hoje && m.done);
   const espalhou = state.shares.includes(hoje);
-  const [cartao, setCartao] = useState(false);
   const [texto, setTexto] = useState(feita?.reflection ?? '');
   const mudou = texto.trim() !== (feita?.reflection ?? '');
   return (
@@ -32,13 +32,7 @@ export function MissaoDeHoje({ state, agir, onMission, comReflexao = false }: { 
           {mudou && <button className="btn-ghost" type="submit">Guardar reflexão</button>}
         </form>
       )}
-      {feita && (
-        <div className={`espalhe${espalhou ? ' feito' : ''}`}>
-          <h3>Espalhe a Palavra</h3>
-          {espalhou ? <button className="btn-subtle" onClick={() => setCartao(true)}><Icone nome="certo" tamanho={18} /> Compartilhado</button> : <button className="btn-ouro" onClick={() => setCartao(true)}>Compartilhar <b>+{PONTOS.espalhe}</b></button>}
-        </div>
-      )}
-      {cartao && <PartilharVersiculo v={{ book: verso.livro, chapter: verso.capitulo, verse: verso.versiculo, text: verso.text }} agir={agir} aoFechar={() => setCartao(false)} />}
+      <Garrafa dia={hoje} verso={verso} lida={Boolean(feita)} feita={espalhou} agir={agir} />
     </section>
   );
 }
