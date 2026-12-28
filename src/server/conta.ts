@@ -17,6 +17,9 @@ export interface Usuario {
 
 /** Hoje só existe o Mergulhando. Com outros clientes, virá do subdomínio. */
 export const TENANT = 1;
+/** Variável do painel sem espaços nem aspas coladas por engano. */
+const variavel = (nome: string) => (process.env[nome] ?? '').trim().replace(/^(["'])(.*)\1$/, '$2').trim();
+export const emailDoMaster = () => variavel('MASTER_EMAIL').toLowerCase();
 const COOKIE = 'mergulhando_sessao';
 const DIAS_DE_SESSAO = 30;
 
@@ -152,7 +155,7 @@ export const acoesDeConta: Record<string, (dados: Dados, ctx: Contexto) => Promi
     if (dados.ciente !== true) throw new Erro('Confirme que você está ciente de quem vê o seu progresso.');
     if (!(await db.uma('SELECT id FROM churches WHERE tenant_id = ? AND id = ? AND is_active = 1', [TENANT, igreja]))) throw new Erro('Escolha sua igreja.');
     // O e-mail do master só nasce em /primeiro-acesso, com o código do painel da hospedagem.
-    if (endereco === process.env.MASTER_EMAIL?.trim().toLowerCase()) throw new Erro('Este e-mail já tem cadastro. Entre ou peça um link de acesso ao seu líder.');
+    if (endereco === emailDoMaster()) throw new Erro('Este e-mail já tem cadastro. Entre ou peça um link de acesso ao seu líder.');
     const hash = await gerarHash(senha);
     let id: number;
     try {
@@ -185,12 +188,13 @@ export const acoesDeConta: Record<string, (dados: Dados, ctx: Contexto) => Promi
   /** Cria o master. Exige o código guardado na hospedagem e só funciona uma vez. */
   async primeiroAcesso(dados, { cookies, agente, ip }) {
     limitar(`primeiro-ip:${ip}`, 8);
-    const mestre = process.env.MASTER_EMAIL?.trim().toLowerCase();
-    const codigo = process.env.SETUP_CODE?.trim() ?? '';
+    const mestre = emailDoMaster();
+    const codigo = variavel('SETUP_CODE');
     if (!mestre || codigo.length < 12) throw new Erro('Primeiro acesso não configurado na hospedagem.', 403);
     const resumo = (valor: string) => createHash('sha256').update(valor).digest();
-    const confere = timingSafeEqual(resumo(String(dados.codigo ?? '').trim()), resumo(codigo));
-    if (!confere || email(dados) !== mestre) throw new Erro('E-mail ou código não conferem.', 401);
+    if (!timingSafeEqual(resumo(String(dados.codigo ?? '').trim()), resumo(codigo))) throw new Erro('O código não é igual ao SETUP_CODE da hospedagem.', 401);
+    // Só quem já provou ter o código chega aqui.
+    if (email(dados) !== mestre) throw new Erro('O código está certo, mas o e-mail é diferente do MASTER_EMAIL da hospedagem.', 401);
     const nome = texto(dados, 'nome', 'Nome', { max: 120 });
     const hash = await gerarHash(novaSenha(dados));
     const id = await transacao(async (tx) => {

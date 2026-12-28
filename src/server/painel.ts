@@ -1,7 +1,7 @@
 import { randomInt } from 'node:crypto';
 import { db, transacao, type Consulta, type Linha, type Params } from '../lib/db';
 import { hojeIso, somarDias } from '../lib/datas';
-import { criarLinkDeAcesso, encerrarSessoes, type Usuario } from './conta';
+import { criarLinkDeAcesso, emailDoMaster, encerrarSessoes, type Usuario } from './conta';
 import { dataOuNulo, email, Erro, inteiro, inteiroOuNulo, opcao, texto, type Dados } from './http';
 
 /**
@@ -188,7 +188,7 @@ export const acoesDoPainel: Record<string, (dados: Dados, u: Usuario) => Promise
     const cargo = papel === 'moderador' ? opcao(dados, 'cargo', 'Função', ['lider', 'secretaria'] as const) : null;
     const regiao = papel === 'moderador' ? await regiaoDoModerador(u, dados) : [];
     const ativo = nova || dados.ativo !== false;
-    if (nova && endereco === process.env.MASTER_EMAIL?.trim().toLowerCase()) throw new Erro('Este e-mail é do master.');
+    if (nova && endereco === emailDoMaster()) throw new Erro('Este e-mail é do master.');
     return transacao(async (tx) => {
       let pessoa = atual?.id as number;
       if (nova) {

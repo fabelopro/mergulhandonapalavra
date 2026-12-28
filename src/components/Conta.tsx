@@ -98,7 +98,7 @@ export default function DefinirAcesso({ token, nome, pedirCiencia }: { token?: s
       <form onSubmit={onSubmit}>
         {!token && (
           <>
-            <label className="field"><span>Código</span><input name="codigo" type="password" autoComplete="off" required /></label>
+            <label className="field"><span>Código</span><input name="codigo" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} required /></label>
             <label className="field"><span>Nome</span><input name="nome" autoComplete="name" required maxLength={120} /></label>
             <label className="field"><span>E-mail</span><input name="email" type="email" autoComplete="email" required /></label>
           </>
