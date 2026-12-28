@@ -91,7 +91,7 @@ const METAS: { tipo: 'pages' | 'minutes'; valor: number; nome: string }[] = [
 export const EscolherMeta = ({ goal, agir }: { goal: AppState['goal']; agir: Agir }) => (
   <div className="opcoes" role="group" aria-label="Meta do dia">
     {METAS.map((m) => {
-      const ativa = goal.kind === m.tipo && goal.value === m.valor;
+      const ativa = goal.own.kind === m.tipo && goal.own.value === m.valor;
       return <button type="button" key={m.nome} aria-pressed={ativa} onClick={() => agir('metaSalvar', { tipo: m.tipo, valor: m.valor })}>{m.nome}{ativa && <Icone nome="certo" tamanho={18} />}</button>;
     })}
   </div>

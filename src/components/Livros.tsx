@@ -4,6 +4,9 @@ import { formatarDia, hojeIso } from '../lib/datas';
 import type { Escolhido } from './AcharLivro';
 import { reduzirImagem } from '../lib/imagem';
 import { BookCover, Icone } from './brand';
+import { ritmoDoPrazo } from '../lib/ritmo';
+import { diaCurto, EscolherPrazo, paginas } from './Prazo';
+import { Gaveta } from './Gaveta';
 import { CapasAchadas, capaParaDepois, naoProcurarCapa, useCapasQueFaltam } from './CapaDoLivro';
 import { Calendario } from './Calendario';
 import { TrocarVista, useVista } from './Vista';
@@ -136,6 +139,8 @@ export function BookDetail({ state, bookId, agir, onBack, onEdit }: { state: App
   const [nota, setNota] = useState('');
   const [salvando, setSalvando] = useState(false);
   const [copiado, setCopiado] = useState(false);
+  const [perguntando, setPerguntando] = useState(false);
+  const [prazo, setPrazo] = useState(livro?.finishBy ?? null);
   if (!livro) return <><button className="btn-subtle" onClick={onBack}>← Biblioteca</button><p className="muted">Livro não encontrado.</p></>;
 
   const mudar = (n: number) => setPagina(Math.max(0, Math.min(livro.totalPages, Math.round(n) || 0)));
@@ -143,6 +148,8 @@ export function BookDetail({ state, bookId, agir, onBack, onEdit }: { state: App
   const faltam = livro.totalPages - livro.currentPage;
   const ritmo = ritmoDe(state, livro);
   const mudou = lidas !== 0 || Number(minutos) > 0;
+  const doPrazo = livro.status === 'Em jornada' && livro.finishBy ? ritmoDoPrazo(livro, livro.finishBy, hojeIso()) : null;
+  const perguntar = () => { setPrazo(doPrazo && !doPrazo.vencido ? livro.finishBy : null); setPerguntando(true); };
   const registrar = async () => {
     setSalvando(true);
     if (await agir('leituraRegistrar', { livro: livro.id, pagina, minutos: Number(minutos) || 0 })) setMinutos('');
@@ -158,7 +165,7 @@ export function BookDetail({ state, bookId, agir, onBack, onEdit }: { state: App
       </header>
       <div className="duas livro-aberto">
         <div>
-      <div className={`palco${livro.cover ? ' com-capa' : ''}`} style={livro.cover ? ({ '--capa': `url("${livro.cover}")` } as React.CSSProperties) : undefined}><BookCover {...livro} large />{!livro.cover && <button className="por-capa" onClick={onEdit}><Icone nome="camera" tamanho={18} /> Pôr capa</button>}</div>
+      <div className={`palco${livro.cover ? ' com-capa' : ''}`} style={livro.cover ? ({ '--capa': `url("${livro.cover}")` } as React.CSSProperties) : undefined}><BookCover {...livro} large />{!livro.cover && <button className="por-capa" aria-label="Pôr capa" onClick={onEdit}><Icone nome="camera" tamanho={20} /><span>Pôr capa</span></button>}</div>
         </div>
         <div>
       <div className="ficha">
@@ -167,7 +174,7 @@ export function BookDetail({ state, bookId, agir, onBack, onEdit }: { state: App
         <div className="ficha-acoes">
           <label className="pilula">
             <span className="sr">Status</span>
-            <select value={livro.status} onChange={(e) => agir('livroStatus', { livro: livro.id, status: e.target.value })}>{STATUSES.map((s) => <option key={s}>{s}</option>)}</select>
+            <select value={livro.status} onChange={async (e) => { const status = e.target.value; if ((await agir('livroStatus', { livro: livro.id, status })) && status === 'Em jornada' && !livro.finishBy) perguntar(); }}>{STATUSES.map((s) => <option key={s}>{s}</option>)}</select>
           </label>
           {state.store && livro.status !== 'Concluído' && <a className="btn-ghost" href={state.store} target="_blank" rel="noopener noreferrer">Lojinha</a>}
         </div>
@@ -187,7 +194,7 @@ export function BookDetail({ state, bookId, agir, onBack, onEdit }: { state: App
       </div>
 
       <section className="card pagina" aria-label="Atualizar leitura">
-        <div className="linha"><h2>Página onde parou</h2><span className="mark" aria-label="Meta de hoje">{metaDeHoje(state)}</span></div>
+        <div className="linha"><h2>Página onde parou</h2><span className="mark" aria-label="Meta de hoje">{doPrazo?.porDia ? `${Math.min(livro.readToday, doPrazo.porDia)}/${doPrazo.porDia}` : metaDeHoje(state)}</span></div>
         <div className="passo">
           <button onClick={() => mudar(pagina - 1)} disabled={pagina <= 0} aria-label="Uma página a menos"><Icone nome="menos" /></button>
           <span><input inputMode="numeric" aria-label="Página" value={pagina} onChange={(e) => mudar(Number(e.target.value.replace(/\D/g, '')))} onFocus={(e) => e.target.select()} /><small>de {livro.totalPages}</small></span>
@@ -201,9 +208,22 @@ export function BookDetail({ state, bookId, agir, onBack, onEdit }: { state: App
             <button className="btn" onClick={registrar} disabled={salvando}>{lidas > 0 ? `Registrar ${lidas} ${lidas === 1 ? 'página' : 'páginas'}` : lidas < 0 ? 'Corrigir página' : 'Registrar tempo'}</button>
           </div>
         )}
+        {!mudou && livro.status === 'Em jornada' && (
+          <p className="prazo-linha">
+            {doPrazo ? <span>{doPrazo.vencido ? `O prazo era ${diaCurto(livro.finishBy!)}` : <><b>{paginas(doPrazo.porDia)}</b> por dia até {diaCurto(livro.finishBy!)}</>}</span> : null}
+            <button type="button" className="btn-subtle" onClick={perguntar}>{!doPrazo ? 'Em quanto tempo você quer ler?' : doPrazo.vencido ? 'Novo prazo' : 'Mudar'}</button>
+          </p>
+        )}
         {!mudou && state.goal.kind === 'minutes' && <button className="btn-subtle" onClick={() => setMinutos('10')}>Registrar só o tempo</button>}
       </section>
 
+      {perguntando && (
+        <Gaveta titulo="Em quanto tempo você quer ler?" aoFechar={() => setPerguntando(false)}>
+          <p className="texto">Faltam {paginas(faltam)}.</p>
+          <EscolherPrazo livro={livro} valor={prazo} mudar={setPrazo} />
+          <button className="btn largo" disabled={prazo === livro.finishBy} onClick={async () => { if (await agir('livroPrazo', { livro: livro.id, prazo })) setPerguntando(false); }}>{prazo || !livro.finishBy ? 'Salvar prazo' : 'Ler sem prazo'}</button>
+        </Gaveta>
+      )}
       <div className="linha titulo-bloco"><h2 className="block">Anotações</h2>
         {livro.status === 'Concluído' && livro.notes.length > 0 && <button className="btn-subtle" onClick={() => navigator.clipboard.writeText(compilado()).then(() => setCopiado(true), () => {})}>{copiado ? 'Copiado' : 'Copiar compilado'}</button>}
       </div>
@@ -232,6 +252,8 @@ export function BookForm({ livro, inicial, agir, onDone, onBack, onDeleted }: { 
   const [capa, setCapa] = useState<string | null>(livro?.cover ?? inicial?.cover ?? null);
   const [status, setStatus] = useState<BookStatus>(livro?.status ?? 'Em jornada');
   const [aviso, setAviso] = useState('');
+  const [prazo, setPrazo] = useState<string | null>(null);
+  const [tamanho, setTamanho] = useState({ total: inicial?.pages ?? 0, atual: 0 });
   const [dados, setDados] = useState({ titulo: livro?.title ?? inicial?.title ?? '', autor: livro?.author ?? inicial?.author ?? '', isbn: livro?.isbn ?? inicial?.isbn ?? '' });
   // Só livro novo ganha capa sozinho, e só até a pessoa escolher ou remover uma.
   const [sozinha, setSozinha] = useState(!livro && !inicial?.cover);
@@ -251,12 +273,12 @@ export function BookForm({ livro, inicial, agir, onDone, onBack, onDeleted }: { 
           <div><button className="btn-ghost" onClick={() => setExcluindo(false)}>Manter</button><button className="btn vermelho" onClick={async () => { if (await agir('livroExcluir', { livro: livro.id })) onDeleted(); }}>Excluir</button></div>
         </section>
       )}
-      <form onChange={(e) => { const f = new FormData(e.currentTarget); setDados({ titulo: String(f.get('titulo') ?? ''), autor: String(f.get('autor') ?? ''), isbn: String(f.get('isbn') ?? '') }); }} onSubmit={async (e) => {
+      <form onChange={(e) => { const f = new FormData(e.currentTarget); setDados({ titulo: String(f.get('titulo') ?? ''), autor: String(f.get('autor') ?? ''), isbn: String(f.get('isbn') ?? '') }); setTamanho({ total: Number(f.get('paginas')) || 0, atual: Number(f.get('pagina')) || 0 }); }} onSubmit={async (e) => {
         e.preventDefault();
         const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
         const dados = { titulo: f.titulo.trim(), autor: f.autor.trim(), isbn: f.isbn.trim(), paginas: Number(f.paginas) };
         setEnviando(true);
-        const ok = livro ? await agir('livroEditar', { ...dados, livro: livro.id }) : await agir('livroAdicionar', { ...dados, status, pagina: Number(f.pagina || 0) });
+        const ok = livro ? await agir('livroEditar', { ...dados, livro: livro.id }) : await agir('livroAdicionar', { ...dados, status, pagina: Number(f.pagina || 0), prazo: status === 'Em jornada' ? prazo : null });
         const id = livro?.id ?? ok?.novo;
         if (ok && capa !== (livro?.cover ?? null)) { await agir('capaSalvar', { livro: id, capa }); if (!capa) naoProcurarCapa(id); }
         setEnviando(false);
@@ -291,6 +313,12 @@ export function BookForm({ livro, inicial, agir, onDone, onBack, onDeleted }: { 
           <section className="grupo campos">
             <label><span>Status</span><select value={status} onChange={(e) => setStatus(e.target.value as BookStatus)}>{STATUSES.map((s) => <option key={s}>{s}</option>)}</select></label>
             {(status === 'Em jornada' || status === 'Pausado') && <label><span>Página onde está</span><input name="pagina" type="number" inputMode="numeric" min={0} placeholder="0" /></label>}
+          </section>
+        )}
+        {!livro && status === 'Em jornada' && tamanho.total > tamanho.atual && (
+          <section className="pergunta-prazo">
+            <h2>Em quanto tempo você quer ler?</h2>
+            <EscolherPrazo livro={{ totalPages: tamanho.total, currentPage: tamanho.atual, readToday: 0 }} valor={prazo} mudar={setPrazo} />
           </section>
         )}
         <button className="btn largo" type="submit" disabled={enviando}>{livro ? 'Salvar' : 'Adicionar livro'}</button>

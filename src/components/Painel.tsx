@@ -12,7 +12,7 @@ import { TIPOS_DE_CLUBE, capaDoTipo } from '../lib/clubes';
 import { SUGESTOES_DE_CLUBE } from '../lib/sugestoes';
 
 type Papel = 'master' | 'moderador';
-interface Igreja { id: number; nome: string; cidade: string; uf: string; ativa: number }
+interface Igreja { id: number; nome: string; cidade: string; uf: string; ativa: number; perfil: string | null }
 interface Base { usuario: { nome: string; papel: Papel }; igrejas: Igreja[] }
 type Secao = 'visao' | 'pessoas' | 'igrejas' | 'inicio' | 'clubes' | 'eventos' | 'mensagens';
 type Avisar = (texto: string) => void;
@@ -389,6 +389,7 @@ function Igrejas({ base, avisar, recarregar }: Comum & { recarregar: () => Promi
             <Campo rotulo="Nome" name="nome" defaultValue={aberta.nome ?? 'Bola de Neve'} required maxLength={120} />
             <Campo rotulo="Cidade" name="cidade" defaultValue={aberta.cidade} required maxLength={120} />
             <Campo rotulo="UF" name="uf" defaultValue={aberta.uf ?? 'SP'} required maxLength={2} />
+            <Campo rotulo="Perfil nas redes (opcional)" name="perfil" type="url" placeholder="https://instagram.com/" defaultValue={aberta.perfil ?? ''} maxLength={500} />
             {aberta.id && <label className="check"><input type="checkbox" name="ativa" defaultChecked={Boolean(aberta.ativa)} /><span>Aparece para novos alunos no cadastro</span></label>}
           </Formulario>
         </Folha>
@@ -683,6 +684,11 @@ function InicioDoApp({ base, avisar }: Comum) {
             <Campo rotulo="Link da loja" name="link" type="url" placeholder="https://" defaultValue={valor.loja} />
           </Formulario>
           <p className="muted">Com o link, o botão Lojinha aparece nos livros e nos clubes. Sem ele, nada aparece.</p>
+          <h2>Perfil do Mergulhando</h2>
+          <Formulario botao="Salvar perfil" enviar={async (d) => { await painel('perfilDoAppSalvar', d); recarregar(); avisar(d.link ? 'Perfil ligado nas Missões.' : 'Perfil desligado.'); }}>
+            <Campo rotulo="Link do perfil nas redes" name="link" type="url" placeholder="https://instagram.com/" defaultValue={valor.perfil} />
+          </Formulario>
+          <p className="muted">Quem compartilha o perfil ganha pontos, uma vez por mês. O perfil de cada igreja fica em Igrejas.</p>
         </section>
       )}
       {aberto && <Banner key={aberto.id ?? 'novo'} b={aberto} base={base} eventos={valor.eventos} cursos={valor.cursos} avisar={avisar} aoMudar={recarregar} aoFechar={() => setAberto(null)} />}

@@ -10,6 +10,8 @@ export interface BookNote { id: string; page: number | null; text: string; date:
 export interface Book {
   id: string; title: string; author: string; isbn: string; totalPages: number; currentPage: number;
   status: BookStatus; rating: number | null; startedAt: string | null; finishedAt: string | null; notes: BookNote[]; cover: string | null;
+  /** Até quando a pessoa quer terminar, e as páginas dele lidas hoje. */
+  finishBy: string | null; readToday: number;
 }
 /** Livro achado nas bases públicas. */
 export interface FoundBook { isbn: string; title: string; author: string; pages: number | null; cover: string | null }
@@ -44,9 +46,12 @@ export interface Message { id: string; title: string; body: string; date: string
 export interface MissionDay { date: string; done: boolean; reflection?: string | null }
 
 export interface AppState {
+  /** Perfis nas redes que rendem pontos ao compartilhar, uma vez por mês. */
+  profiles: { kind: 'app' | 'igreja'; name: string; url: string; done: boolean }[];
   user: Diver & { email?: string; role: Papel; church?: string };
   points: number;
-  goal: { kind: 'pages' | 'minutes'; value: number; todayPages: number; todayMinutes: number };
+  /** Meta de hoje. Com prazo em algum livro, é a soma das páginas por dia; `own` guarda a escolhida no perfil. */
+  goal: { kind: 'pages' | 'minutes'; value: number; own: { kind: 'pages' | 'minutes'; value: number }; todayPages: number; todayMinutes: number };
   books: Book[];
   /** Leituras por dia e livro, mais recentes primeiro. */
   sessions: Session[];

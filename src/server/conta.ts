@@ -1,6 +1,8 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual, type ScryptOptions } from 'node:crypto';
 import type { AstroCookies } from 'astro';
 import { db, transacao, type Consulta, type Linha } from '../lib/db';
+import { PONTOS } from '../lib/pontos';
+import { creditar } from './conquistas';
 import { correioLigado, enviarEmail } from './correio';
 import { Erro, email, inteiro, texto, type Dados } from './http';
 
@@ -207,7 +209,10 @@ export const acoesDeConta: Record<string, (dados: Dados, ctx: Contexto) => Promi
       throw erro;
     }
     const quem = dados.indicacao ? await quemIndicou(String(dados.indicacao)) : undefined;
-    if (quem) await db.gravar('UPDATE users SET referred_by = ? WHERE id = ?', [quem.id, id]);
+    if (quem) {
+      await db.gravar('UPDATE users SET referred_by = ? WHERE id = ?', [quem.id, id]);
+      await transacao((tx) => creditar(tx, { id: quem.id, tenant: TENANT }, 'manual', PONTOS.indicacao, 'invite', String(id)));
+    }
     void pedirConfirmacao({ id, tenant: TENANT }, endereco);
     await abrirSessao(cookies, { id, tenant_id: TENANT }, agente);
     return { papel: 'aluno' };

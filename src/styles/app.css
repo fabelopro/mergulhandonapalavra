@@ -960,6 +960,8 @@ a.btn-ghost { text-decoration: none; }
 .formatura .clube-capa { width: calc(100% + 44px); max-width: none; margin: -24px -22px 4px; border-radius: 0; background: none; aspect-ratio: 2 / 1; object-position: 50% 42%; -webkit-mask-image: linear-gradient(#000 45%, transparent); mask-image: linear-gradient(#000 45%, transparent); }
 .palco { position: relative; }
 .por-capa { position: absolute; right: 14px; bottom: 14px; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 0; border-radius: 999px; background: #fff; color: #1d4ed8; font-size: 15px; font-weight: 700; }
+@media (max-width: 899px) { .por-capa { width: 44px; justify-content: center; padding: 0; right: 10px; bottom: 10px; } .por-capa span { display: none; } }
+.jogo-nivel b { margin-top: 5px; }
 .capas-achadas { margin: -4px 0 16px; }
 .capas-achadas:empty { display: none; }
 .capas-achadas p { margin: 0 4px; color: var(--muted); font-size: 14px; line-height: 1.45; }
@@ -967,6 +969,30 @@ a.btn-ghost { text-decoration: none; }
 .capas-achadas button { flex: none; padding: 0; border: 3px solid transparent; border-radius: 10px; background: none; line-height: 0; }
 .capas-achadas button[aria-pressed='true'] { border-color: var(--action); }
 .capas-achadas img { width: 62px; height: 92px; object-fit: cover; border-radius: 6px; background: var(--surface-2); }
+
+.pergunta-prazo { margin: 26px 0 8px; }
+.pergunta-prazo h2 { margin: 0 4px 12px; font-family: var(--font-serif); font-size: 24px; line-height: 1.2; font-weight: 600; }
+.prazo-opcoes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.prazo-opcoes > * { position: relative; display: flex; flex-direction: column; justify-content: center; gap: 2px; min-height: 66px; padding: 8px 12px; border: 1.5px solid var(--border); border-radius: 16px; background: var(--surface); color: var(--text); text-align: left; cursor: pointer; }
+.prazo-opcoes strong { font-size: 16px; font-weight: 700; }
+.prazo-opcoes small { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.prazo-opcoes [aria-pressed='true'], .prazo-opcoes .escolhida { border-color: var(--action); background: var(--glass); }
+.prazo-opcoes input { width: 100%; min-height: 24px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 14px; }
+.prazo-opcoes input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.prazo-conta { display: flex; align-items: center; gap: 14px; margin: 18px 4px 6px; }
+.prazo-conta b { font-family: var(--font-serif); font-size: 58px; line-height: 1; font-weight: 600; font-variant-numeric: lining-nums; }
+.prazo-conta span { font-size: 17px; font-weight: 600; line-height: 1.35; }
+.prazo-conta small { display: block; color: var(--muted); font-size: 15px; font-weight: 400; }
+.prazo + .btn { margin-top: 18px; }
+.prazo-linha { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; margin: 14px 0 -8px; font-size: 15px; }
+.prazo-linha .btn-subtle { margin-inline: -8px; }
+.regras h3 { margin: 18px 0 4px; font-size: 15px; font-weight: 700; }
+.perfis { margin-top: 32px; }
+.perfis h2 { margin: 0 0 6px; font-family: var(--font-serif); font-size: 23px; font-weight: 600; }
+.perfis p { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 60px; margin: 0; border-top: 1px solid var(--border); }
+.perfis h2 + p { border-top: 0; }
+.perfis button { flex: none; }
+.perfis b { color: var(--gold-ink); }
 
 .barra-marca, .barra-conta, .setas, .indice, .do-capitulo, .so-pc { display: none; }
 .ao-lado { display: contents; }

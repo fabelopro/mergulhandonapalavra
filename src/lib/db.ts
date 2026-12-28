@@ -1,7 +1,7 @@
 import mysql from 'mysql2/promise';
 import schemaSql from '../../database/schema.sql?raw';
 import { BOOKS } from './bible-books';
-import { PONTOS } from './pontos';
+import { PASSO, PONTOS } from './pontos';
 import { DIAS_DO_PLANO, leituraDoDia } from './plano';
 
 /**
@@ -19,7 +19,7 @@ const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
  * Aumente a cada mudança no schema.sql. O arquivo inteiro roda de novo: tabela
  * nova entra sozinha; coluna nova em tabela existente exige ALTER em `migrate`.
  */
-const SCHEMA_VERSION = 6;
+const SCHEMA_VERSION = 7;
 
 let pool: mysql.Pool | null = null;
 let ready: Promise<void> | null = null;
@@ -72,11 +72,26 @@ async function migrate(): Promise<void> {
     await colunaNova('users', 'referred_by', "BIGINT UNSIGNED NULL COMMENT 'Quem indicou o app' AFTER church_id");
     await colunaNova('clubs', 'category', "ENUM('celula','negocios','estudo','ministerio') NULL COMMENT 'Define a ilustração da capa' AFTER description");
     if (anterior > 0 && anterior < 6) await connection.query("UPDATE clubs SET category = CASE WHEN name LIKE '%célula%' THEN 'celula' WHEN name LIKE '%negócio%' THEN 'negocios' WHEN name LIKE '%ministério%' OR name LIKE '%lideran%' THEN 'ministerio' ELSE 'estudo' END WHERE category IS NULL");
+    await colunaNova('user_books', 'finish_by', "DATE NULL COMMENT 'Até quando a pessoa quer terminar' AFTER finished_at");
+    await colunaNova('churches', 'social_url', "VARCHAR(500) NULL COMMENT 'Perfil da igreja para compartilhar' AFTER state");
     // Pontos: quem já tinha história recebe pelos valores novos.
     if (anterior > 0 && anterior < 4) {
       await connection.query(`UPDATE points_ledger SET points = CASE WHEN source = 'perfect_week' THEN ${PONTOS.semanaPerfeita} WHEN ref_type = 'share' THEN ${PONTOS.espalhe} ELSE ${PONTOS.missao} END WHERE source = 'perfect_week' OR (source = 'daily_mission' AND ref_type IN ('mission','share'))`);
       await connection.query("INSERT IGNORE INTO points_ledger (tenant_id, user_id, source, points, ref_type, ref_id) SELECT ua.tenant_id, ua.user_id, 'achievement', a.points, a.code, ua.occurrence_key FROM user_achievements ua JOIN achievements a ON a.id = ua.achievement_id WHERE a.code IN ('primeiro-mergulho','sequencia-7','sequencia-30','plano-metade','espalhe','plano-concluido')");
       await connection.query('UPDATE users u SET u.total_points = (SELECT COALESCE(SUM(l.points), 0) FROM points_ledger l WHERE l.user_id = u.id) WHERE EXISTS (SELECT 1 FROM points_ledger l WHERE l.user_id = u.id)');
+    }
+    // Tabela de pontos nova: tudo o que já foi ganho passa a valer pelos pesos atuais.
+    if (anterior > 0 && anterior < 7) {
+      await connection.query("DELETE l FROM points_ledger l WHERE l.source = 'achievement' AND l.ref_type = 'curso' AND l.ref_id = 'unica'");
+      await connection.query("DELETE ua FROM user_achievements ua JOIN achievements a ON a.id = ua.achievement_id WHERE a.code = 'curso' AND ua.occurrence_key = 'unica'");
+      await connection.query(
+        `UPDATE points_ledger l LEFT JOIN achievements a ON l.source = 'achievement' AND a.code = l.ref_type SET l.points = CASE WHEN l.source = 'perfect_week' THEN ${PONTOS.semanaPerfeita} WHEN l.source = 'achievement' THEN COALESCE(a.points, l.points)
+           WHEN l.ref_type = 'share' THEN ${PONTOS.espalhe} WHEN l.ref_type = 'plan' THEN ${PONTOS.plano} WHEN l.ref_type = 'turma' THEN ${PONTOS.turma} WHEN l.ref_type = 'goal' THEN ${PONTOS.objetivo} WHEN l.ref_type = 'mission' THEN ${PONTOS.missao} ELSE l.points END`,
+      );
+      await connection.query(`INSERT IGNORE INTO points_ledger (tenant_id, user_id, source, points, ref_type, ref_id) SELECT q.tenant_id, q.id, 'manual', ${PONTOS.indicacao}, 'invite', CAST(n.id AS CHAR) FROM users n JOIN users q ON q.id = n.referred_by AND q.tenant_id = n.tenant_id WHERE n.deleted_at IS NULL`);
+      await connection.query('UPDATE users u SET u.total_points = (SELECT COALESCE(SUM(l.points), 0) FROM points_ledger l WHERE l.user_id = u.id) WHERE EXISTS (SELECT 1 FROM points_ledger l WHERE l.user_id = u.id)');
+      // Nível acima do que a pontuação nova alcança volta a ser conquistado, com festa e tudo.
+      await connection.query(`DELETE ua FROM user_achievements ua JOIN achievements a ON a.id = ua.achievement_id JOIN users u ON u.id = ua.user_id WHERE a.code = 'subiu-de-nivel' AND CAST(SUBSTRING(ua.occurrence_key, 7) AS UNSIGNED) > FLOOR((1 + SQRT(1 + 4 * u.total_points / ${PASSO})) / 2)`);
     }
     // Catálogos que saem do código: livros da Bíblia e plano anual.
     await connection.query(

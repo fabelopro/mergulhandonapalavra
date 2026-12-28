@@ -92,7 +92,7 @@ export const acoesDoPainel: Record<string, (dados: Dados, u: Usuario) => Promise
     const regiao = daRegiao(u, 'id');
     return {
       usuario: { nome: u.nome, papel: u.papel },
-      igrejas: await db.linhas(`SELECT id, name AS nome, city AS cidade, state AS uf, is_active AS ativa FROM churches WHERE tenant_id = ? AND ${regiao.sql} ORDER BY state, city, name`, [u.tenant, ...regiao.params]),
+      igrejas: await db.linhas(`SELECT id, name AS nome, city AS cidade, state AS uf, is_active AS ativa, social_url AS perfil FROM churches WHERE tenant_id = ? AND ${regiao.sql} ORDER BY state, city, name`, [u.tenant, ...regiao.params]),
     };
   },
 
@@ -233,11 +233,11 @@ export const acoesDoPainel: Record<string, (dados: Dados, u: Usuario) => Promise
 
   async igrejaSalvar(dados, u) {
     exigirMaster(u);
-    const valores = [texto(dados, 'nome', 'Nome', { max: 120 }), texto(dados, 'cidade', 'Cidade', { max: 120 }), texto(dados, 'uf', 'UF', { max: 2 }).toUpperCase(), dados.ativa === false ? 0 : 1];
+    const valores = [texto(dados, 'nome', 'Nome', { max: 120 }), texto(dados, 'cidade', 'Cidade', { max: 120 }), texto(dados, 'uf', 'UF', { max: 2 }).toUpperCase(), dados.ativa === false ? 0 : 1, linkOuNulo(dados, 'perfil', 'Perfil da igreja')];
     if (!/^[A-Z]{2}$/.test(String(valores[2]))) throw new Erro('UF: use duas letras.');
     try {
-      if (dados.id == null) await db.gravar('INSERT INTO churches (name, city, state, is_active, tenant_id) VALUES (?, ?, ?, ?, ?)', [...valores, u.tenant]);
-      else await db.gravar('UPDATE churches SET name = ?, city = ?, state = ?, is_active = ? WHERE id = ? AND tenant_id = ?', [...valores, id(dados), u.tenant]);
+      if (dados.id == null) await db.gravar('INSERT INTO churches (name, city, state, is_active, social_url, tenant_id) VALUES (?, ?, ?, ?, ?, ?)', [...valores, u.tenant]);
+      else await db.gravar('UPDATE churches SET name = ?, city = ?, state = ?, is_active = ?, social_url = ? WHERE id = ? AND tenant_id = ?', [...valores, id(dados), u.tenant]);
     } catch (erro) {
       if ((erro as { code?: string }).code === 'ER_DUP_ENTRY') throw new Erro('Esta igreja já está cadastrada.');
       throw erro;
@@ -373,7 +373,15 @@ export const acoesDoPainel: Record<string, (dados: Dados, u: Usuario) => Promise
       db.linhas("SELECT id, title AS titulo FROM events WHERE tenant_id = ? AND status = 'open' AND COALESCE(ends_at, starts_at) > UTC_TIMESTAMP() ORDER BY starts_at LIMIT 100", [u.tenant]),
       db.linhas("SELECT id, title AS titulo FROM courses WHERE tenant_id = ? AND status = 'open' ORDER BY title LIMIT 100", [u.tenant]),
     ]);
-    return { banners, loja: loja?.v ?? '', eventos, cursos };
+    const perfil = await db.uma("SELECT setting_value AS v FROM app_settings WHERE tenant_id = ? AND setting_key = 'perfil'", [u.tenant]);
+    return { banners, loja: loja?.v ?? '', perfil: perfil?.v ?? '', eventos, cursos };
+  },
+
+  async perfilDoAppSalvar(dados, u) {
+    exigirMaster(u);
+    const link = linkOuNulo(dados, 'link', 'Perfil do Mergulhando');
+    if (link) await db.gravar("INSERT INTO app_settings (tenant_id, setting_key, setting_value) VALUES (?, 'perfil', ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)", [u.tenant, link]);
+    else await db.gravar("DELETE FROM app_settings WHERE tenant_id = ? AND setting_key = 'perfil'", [u.tenant]);
   },
 
   async lojaSalvar(dados, u) {

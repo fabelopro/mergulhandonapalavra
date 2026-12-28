@@ -7,14 +7,14 @@ import { lerIsbn } from '../lib/isbn';
 import { versoDoDia } from '../lib/versiculos';
 import { capaDoTipo } from '../lib/clubes';
 import { acoesDoClube, encontro, lerJson, urlDaFoto } from './clube';
-import { conferirConquistas, creditar } from './conquistas';
+import { conferirConquistas, creditar, paginasDoPrazo } from './conquistas';
 import { lerJpeg } from './imagens';
 import { acoesDeObjetivo, objetivosDaPessoa } from './objetivos';
 import { META_DA_TURMA, PONTOS, TURMA_MINIMA } from '../lib/pontos';
 import { codigoDeIndicacao, entrarNoClube, type Usuario } from './conta';
 import { correioLigado } from './correio';
 import { acoesDeLembrete } from './lembretes';
-import { Erro, inteiro, inteiroOuNulo, opcao, texto, type Dados } from './http';
+import { dataOuNulo, Erro, inteiro, inteiroOuNulo, opcao, texto, type Dados } from './http';
 
 const STATUS: Record<string, BookStatus> = { na_fila: 'Na fila', em_jornada: 'Em jornada', concluido: 'Concluído', pausado: 'Pausado' };
 const statusNoBanco = (rotulo: BookStatus) => Object.keys(STATUS).find((k) => STATUS[k] === rotulo)!;
@@ -33,12 +33,26 @@ const EVENTO_ABERTO = "v.status = 'open' AND (v.church_id IS NULL OR v.church_id
 export const CLUBE_ABERTO = "c.status = 'open' AND ((c.is_private = 0 AND (c.church_id IS NULL OR c.church_id = ?)) OR ? = 'master')";
 
 
+async function perfisParaPartilhar(u: Usuario): Promise<AppState['profiles']> {
+  const [app, igreja, feitos] = await Promise.all([
+    db.uma("SELECT setting_value AS v FROM app_settings WHERE tenant_id = ? AND setting_key = 'perfil'", [u.tenant]),
+    db.uma('SELECT c.name, c.city, c.social_url FROM users p JOIN churches c ON c.id = p.church_id WHERE p.id = ?', [u.id]),
+    db.linhas("SELECT ref_type FROM points_ledger WHERE user_id = ? AND source = 'manual' AND ref_type IN ('profile-app','profile-igreja') AND ref_id = ?", [u.id, hojeIso().slice(0, 7)]),
+  ]);
+  const feito = (qual: string) => feitos.some((f) => f.ref_type === `profile-${qual}`);
+  return [
+    ...(app?.v ? [{ kind: 'app' as const, name: 'Mergulhando na Palavra', url: app.v as string, done: feito('app') }] : []),
+    ...(igreja?.social_url ? [{ kind: 'igreja' as const, name: `${igreja.name} ${igreja.city}`, url: igreja.social_url as string, done: feito('igreja') }] : []),
+  ];
+}
+
 export async function estadoDoAluno(u: Usuario): Promise<AppState> {
   const hoje = hojeIso();
+  await transacao((tx) => creditar(tx, u, 'daily_mission', PONTOS.abrir, 'open', hoje));
   // Antes do resto: pode creditar pontos.
   const objetivos = await objetivosDaPessoa(u);
   const conquistas = await conferirConquistas(u);
-  const [conta, livros, notas, metas, lido, missoes, clubes, abertos, membros, cursos, aulas, mensagens, ajustes, leituras, encontros, eventos, plano, destaques, notasBiblicas, partilhas, banners, loja, semanas] = await Promise.all([
+  const [conta, livros, notas, metas, lido, missoes, clubes, abertos, membros, cursos, aulas, mensagens, ajustes, leituras, encontros, eventos, plano, destaques, notasBiblicas, partilhas, banners, loja, semanas, porPrazo, perfis, lidosHoje] = await Promise.all([
     db.uma('SELECT u.name, u.email, u.role, u.total_points, u.avatar_crop, u.email_verified_at, c.name AS igreja, c.city, UNIX_TIMESTAMP(p.updated_at) AS foto FROM users u LEFT JOIN churches c ON c.id = u.church_id LEFT JOIN user_photos p ON p.user_id = u.id WHERE u.id = ?', [u.id]),
     db.linhas('SELECT b.*, UNIX_TIMESTAMP(c.updated_at) AS capa FROM user_books b LEFT JOIN book_covers c ON c.user_book_id = b.id WHERE b.user_id = ? ORDER BY b.updated_at DESC, b.id DESC', [u.id]),
     db.linhas('SELECT id, user_book_id, page, body, DATE(CONVERT_TZ(created_at, "+00:00", "-03:00")) AS dia FROM book_notes WHERE user_id = ? ORDER BY id', [u.id]),
@@ -82,7 +96,11 @@ export async function estadoDoAluno(u: Usuario): Promise<AppState> {
     db.linhas("SELECT * FROM banners WHERE tenant_id = ? AND is_active = 1 AND (church_id IS NULL OR church_id = ? OR ? = 'master') AND (starts_on IS NULL OR starts_on <= ?) AND (ends_on IS NULL OR ends_on >= ?) ORDER BY sort_order, id DESC LIMIT 8", [u.tenant, u.igreja, u.papel, hoje, hoje]),
     db.uma("SELECT setting_value AS v FROM app_settings WHERE tenant_id = ? AND setting_key = 'loja'", [u.tenant]),
     db.linhas("SELECT m.club_id, COUNT(*) AS feitas FROM club_members eu JOIN club_members m ON m.club_id = eu.club_id AND m.status = 'active' JOIN mission_completions c ON c.user_id = m.user_id JOIN daily_missions d ON d.id = c.mission_id AND d.mission_date >= ? WHERE eu.user_id = ? AND eu.status = 'active' GROUP BY m.club_id", [inicioDaSemana(hoje), u.id]),
+    paginasDoPrazo(u, hoje),
+    perfisParaPartilhar(u),
+    db.linhas('SELECT user_book_id AS id, SUM(pages_read) AS n FROM reading_logs WHERE user_id = ? AND logged_on = ? GROUP BY user_book_id', [u.id, hoje]),
   ]);
+  const metaPropria = { kind: (metas?.goal_type ?? 'pages') as 'pages' | 'minutes', value: metas?.goal_value ?? 20 };
   const marcas = new Map<string, VerseMark>();
   for (const m of [...destaques, ...notasBiblicas]) {
     const chave = `${m.code}.${m.chapter}.${m.verse}`;
@@ -94,10 +112,13 @@ export async function estadoDoAluno(u: Usuario): Promise<AppState> {
   return {
     user: { name: conta!.name, email: conta!.email, role: conta!.role, church: conta!.igreja ? `${conta!.igreja} · ${conta!.city}` : undefined, photo: urlDaFoto(u.id, conta!.foto), crop: lerJson(conta!.avatar_crop) },
     points: conta!.total_points,
-    goal: { kind: metas?.goal_type ?? 'pages', value: metas?.goal_value ?? 20, todayPages: Number(lido!.paginas), todayMinutes: Number(lido!.minutos) },
+    // Livro com prazo manda na meta do dia; a escolhida no perfil fica guardada em `own`.
+    goal: { kind: porPrazo ? 'pages' : metaPropria.kind, value: porPrazo || metaPropria.value, own: metaPropria, todayPages: Number(lido!.paginas), todayMinutes: Number(lido!.minutos) },
+    profiles: perfis,
     books: livros.map((l) => ({
       id: String(l.id), title: l.title, author: l.author ?? '', isbn: l.isbn13 ?? '', totalPages: l.total_pages ?? 1, currentPage: l.current_page,
       status: STATUS[l.status], rating: l.rating, startedAt: l.started_at ? utcParaLocal(l.started_at).slice(0, 10) : null, finishedAt: l.status === 'concluido' && l.finished_at ? utcParaLocal(l.finished_at).slice(0, 10) : null, cover: l.capa ? `/api/capa/${l.id}?v=${l.capa}` : null,
+      finishBy: l.finish_by ?? null, readToday: Number(lidosHoje.find((x) => x.id === l.id)?.n ?? 0),
       notes: notas.filter((n) => n.user_book_id === l.id).map((n) => ({ id: String(n.id), page: n.page, text: n.body, date: n.dia })),
     })),
     sessions: leituras.map((l) => ({ date: l.dia, book: l.livro, pages: Number(l.paginas), minutes: Number(l.minutos) })),
@@ -192,6 +213,12 @@ async function lerVersiculo(dados: Dados) {
   return { codigo: livro.id, livro: banco.id as number, versao: banco.version_id as number, capitulo: inteiro(dados, 'capitulo', 'Capítulo', { min: 1, max: livro.chapters }), versiculo: inteiro(dados, 'versiculo', 'Versículo', { min: 1, max: 176 }) };
 }
 
+const lerPrazo = (dados: Dados) => {
+  const prazo = dataOuNulo(dados, 'prazo', 'Prazo');
+  if (prazo && (prazo < hojeIso() || prazo > somarDias(hojeIso(), 1096))) throw new Erro('Escolha um prazo de hoje em diante, até três anos.');
+  return prazo;
+};
+
 const dataDoPlano = (dados: Dados) => {
   const inicio = texto(dados, 'inicio', 'Início', { max: 10 });
   if (!/^\d{4}-\d{2}-\d{2}$/.test(inicio) || Number.isNaN(Date.parse(inicio)) || inicio < somarDias(hojeIso(), -366) || inicio > somarDias(hojeIso(), 31)) throw new Erro('Data de início inválida.');
@@ -208,10 +235,11 @@ export const acoesDoAluno: Record<string, (dados: Dados, u: Usuario) => Promise<
     const escolhido = statusNoBanco(opcao(dados, 'status', 'Status', ROTULOS));
     const atual = escolhido === 'concluido' ? paginas : (inteiroOuNulo(dados, 'pagina', 'Página atual', { max: paginas }) ?? 0);
     const status = atual === paginas ? 'concluido' : atual > 0 && escolhido === 'na_fila' ? 'em_jornada' : escolhido;
+    const prazo = status === 'em_jornada' ? lerPrazo(dados) : null;
     const { id } = await semDuplicar(db.gravar(
-      `INSERT INTO user_books (tenant_id, user_id, isbn13, title, author, total_pages, current_page, status, started_at, finished_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, IF(? <> 'na_fila', UTC_TIMESTAMP(), NULL), IF(? = 'concluido', UTC_TIMESTAMP(), NULL))`,
-      [u.tenant, u.id, isbnOuNulo(dados), texto(dados, 'titulo', 'Título', { max: 255 }), texto(dados, 'autor', 'Autor', { obrigatorio: false }) || null, paginas, atual, status, status, status],
+      `INSERT INTO user_books (tenant_id, user_id, isbn13, title, author, total_pages, current_page, status, started_at, finished_at, finish_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, IF(? <> 'na_fila', UTC_TIMESTAMP(), NULL), IF(? = 'concluido', UTC_TIMESTAMP(), NULL), ?)`,
+      [u.tenant, u.id, isbnOuNulo(dados), texto(dados, 'titulo', 'Título', { max: 255 }), texto(dados, 'autor', 'Autor', { obrigatorio: false }) || null, paginas, atual, status, status, status, prazo],
     ));
     return { novo: String(id) };
   },
@@ -220,6 +248,11 @@ export const acoesDoAluno: Record<string, (dados: Dados, u: Usuario) => Promise<
     const livro = await livroDaPessoa(db, u, dados);
     const paginas = inteiro(dados, 'paginas', 'Total de páginas', { min: Math.max(1, livro.current_page), max: 20_000 });
     await semDuplicar(db.gravar('UPDATE user_books SET title = ?, author = ?, isbn13 = ?, total_pages = ? WHERE id = ?', [texto(dados, 'titulo', 'Título', { max: 255 }), texto(dados, 'autor', 'Autor', { obrigatorio: false }) || null, isbnOuNulo(dados), paginas, livro.id]));
+  },
+
+  async livroPrazo(dados, u) {
+    const livro = await livroDaPessoa(db, u, dados);
+    await db.gravar('UPDATE user_books SET finish_by = ? WHERE id = ?', [lerPrazo(dados), livro.id]);
   },
 
   async livroExcluir(dados, u) {
@@ -282,7 +315,19 @@ export const acoesDoAluno: Record<string, (dados: Dados, u: Usuario) => Promise<
     await db.gravar('UPDATE mission_completions SET reflection = ? WHERE id = ?', [texto(dados, 'texto', 'Reflexão', { max: 5000, obrigatorio: false }) || null, feita.id]);
   },
 
-  /** Espalhe a Palavra: vale +1 por dia, seja qual for o versículo. */
+  /** Compartilhar uma conquista vale o mesmo ponto do dia que compartilhar um versículo. */
+  async conquistaCompartilhar(_dados, u) {
+    await transacao((tx) => creditar(tx, u, 'daily_mission', PONTOS.espalhe, 'share', hojeIso()));
+  },
+
+  /** Perfil do app ou da igreja nas redes: uma vez por mês cada. */
+  async perfilCompartilhar(dados, u) {
+    const qual = opcao(dados, 'qual', 'Perfil', ['app', 'igreja'] as const);
+    if (!(await perfisParaPartilhar(u)).some((p) => p.kind === qual)) throw new Erro('Este perfil ainda não tem link.', 404);
+    await transacao((tx) => creditar(tx, u, 'manual', qual === 'app' ? PONTOS.perfilApp : PONTOS.perfilIgreja, `profile-${qual}`, hojeIso().slice(0, 7)));
+  },
+
+  /** Espalhe a Palavra: vale uma vez por dia, seja qual for o versículo. */
   async versiculoCompartilhar(dados, u) {
     const v = await lerVersiculo(dados);
     const hoje = hojeIso();

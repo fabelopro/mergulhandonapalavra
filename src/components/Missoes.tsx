@@ -140,6 +140,30 @@ export function PlanoAnual({ state, agir, onLer, onBack }: { state: AppState; ag
   );
 }
 
+const REGRAS: [string, [string, number][]][] = [
+  ['Todo dia, uma vez cada', [['Abrir o app', PONTOS.abrir], ['Missão do dia', PONTOS.missao], ['Meta de páginas do dia', PONTOS.meta], ['Leitura do plano da Bíblia', PONTOS.plano], ['Compartilhar um versículo ou conquista', PONTOS.espalhe]]],
+  ['Constância', [['Semana inteira de missões: 7 viram 14', PONTOS.semanaPerfeita], ['Cada 10 dias no plano da Bíblia', PONTOS.dezDias]]],
+  ['Conclusões', [['Curso concluído', PONTOS.curso], ['Livro terminado', PONTOS.livro], ['Objetivo alcançado, uma vez por mês', PONTOS.objetivo], ['Livro da Bíblia no plano, por capítulo', PONTOS.capitulo]]],
+  ['Juntos', [['Compartilhar o perfil da igreja, uma vez por mês', PONTOS.perfilIgreja], ['Compartilhar o perfil do Mergulhando, uma vez por mês', PONTOS.perfilApp], ['Meta da turma na semana', PONTOS.turma], ['Cada pessoa que entrar pela sua indicação', PONTOS.indicacao]]],
+];
+
+/** Perfis nas redes: o ponto entra quando a pessoa compartilha, uma vez por mês cada. */
+function Perfis({ perfis, agir }: { perfis: AppState['profiles']; agir: Agir }) {
+  const [copiado, setCopiado] = useState('');
+  const mandar = async (p: AppState['profiles'][number]) => {
+    const texto = `Siga ${p.name}: ${p.url}`;
+    if (navigator.share) { try { await navigator.share({ text: texto }); } catch { return; } }
+    else { try { await navigator.clipboard.writeText(texto); setCopiado(p.kind); } catch { return; } }
+    if (!p.done) await agir('perfilCompartilhar', { qual: p.kind });
+  };
+  return (
+    <section className="perfis">
+      <h2>Convide para seguir</h2>
+      {perfis.map((p) => <p key={p.kind}><span>{p.name}</span><button type="button" className={p.done ? 'btn-subtle' : 'btn-ghost'} onClick={() => void mandar(p)}>{copiado === p.kind ? 'Link copiado' : p.done ? 'Compartilhar de novo' : <>Compartilhar <b>+{p.kind === 'app' ? PONTOS.perfilApp : PONTOS.perfilIgreja}</b></>}</button></p>)}
+    </section>
+  );
+}
+
 export function Missions({ state, agir, onMission, onBack }: { onBack: () => void; state: AppState; agir: Agir; onMission: () => void }) {
   const hoje = hojeIso();
   const nivel = nivelDe(state.points);
@@ -180,6 +204,7 @@ export function Missions({ state, agir, onMission, onBack }: { onBack: () => voi
           {ultima.done ? <span className="done-tag"><Icone nome="certo" tamanho={18} /> +{PONTOS.missao}</span> : <span className="muted">Não feita</span>}
         </p>
       )}
+      {state.profiles.length > 0 && <Perfis perfis={state.profiles} agir={agir} />}
       {reflexoes.length > 0 && (
         <details className="convite reflexoes"><summary>Minhas reflexões</summary>
           <ul className="trechos">{reflexoes.map((m) => { const v = versoDoDia(m.date); return <li key={m.date}><div><strong>{formatarDia(m.date, { day: 'numeric', month: 'long' })} · {v.reference}</strong>{m.reflection}</div></li>; })}</ul>
@@ -224,16 +249,7 @@ export function Missions({ state, agir, onMission, onBack }: { onBack: () => voi
       )}
 
       <details className="convite regras"><summary>Como os pontos funcionam</summary>
-        <ul>
-          <li><span>Missão do dia</span><b>+{PONTOS.missao}</b></li>
-          <li><span>Meta de leitura do dia</span><b>+{PONTOS.meta}</b></li>
-          <li><span>Espalhe a Palavra, uma vez por dia</span><b>+{PONTOS.espalhe}</b></li>
-          <li><span>Plano da Bíblia, uma vez por dia</span><b>+{PONTOS.plano}</b></li>
-          <li><span>Semana perfeita, sete missões de segunda a domingo</span><b>+{PONTOS.semanaPerfeita}</b></li>
-          <li><span>Meta da turma na semana</span><b>+{PONTOS.turma}</b></li>
-          <li><span>Livro terminado</span><b>+50</b></li>
-          <li><span>Objetivo alcançado, uma vez por mês</span><b>+{PONTOS.objetivo}</b></li>
-        </ul>
+        {REGRAS.map(([titulo, itens]) => <div key={titulo}><h3>{titulo}</h3><ul>{itens.map(([nome, pontos]) => <li key={nome}><span>{nome}</span><b>+{pontos}</b></li>)}</ul></div>)}
         <p>A cada 7 dias seguidos você ganha um fôlego reserva. Se perder um dia, ele segura a sequência. Dá para guardar dois.</p>
       </details>
         </div>

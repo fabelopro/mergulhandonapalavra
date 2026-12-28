@@ -7,6 +7,8 @@ import { Celebracao, montarFesta, type Festa } from './Celebracao';
 import { Banners, type Abrir } from './Banners';
 import { ClubesNoInicio, ClubTab, SalaDoClube } from './Clube';
 import { EventosTab, vagas } from './Eventos';
+import { ritmoDoPrazo } from '../lib/ritmo';
+import { diaCurto, paginas } from './Prazo';
 import { BookDetail, BookForm, Library, metaDeHoje, ritmoDe, Sessions, type Agir } from './Livros';
 import { MissaoDeHoje, Missions, PlanoAnual, PlanoNoInicio } from './Missoes';
 import { Profile } from './Perfil';
@@ -249,6 +251,7 @@ export default function AppShell({ modo, convite, indicacao, correio = false }: 
 
       {festa && (
         <Celebracao
+          aoPartilhar={() => void agir('conquistaCompartilhar')}
           festa={festa}
           nome={state.user.name.split(' ')[0]}
           aoFechar={() => {
@@ -302,6 +305,7 @@ function Home({
   const plano = <PlanoNoInicio state={state} agir={agir} onLer={onLer} onPlano={onPlano} principal={soBiblia} />;
   const faltam = current ? current.totalPages - current.currentPage : 0;
   const ritmo = current ? ritmoDe(state, current) : 0;
+  const doPrazo = current?.finishBy ? ritmoDoPrazo(current, current.finishBy, hojeIso()) : null;
   const novas = state.messages.filter((m) => !m.read).length;
   return (
     <div className="inicio">
@@ -332,10 +336,10 @@ function Home({
           <div className="hero-texto">
             <h2>{current.title}</h2>
             <p className="author">{current.author}</p>
-            <p className="dica-ritmo">{ritmo > 0 ? `${Math.ceil(faltam / ritmo)} ${Math.ceil(faltam / ritmo) === 1 ? 'dia' : 'dias'} no seu ritmo` : `Faltam ${faltam} páginas`}</p>
+            <p className="dica-ritmo">{doPrazo?.porDia ? `${paginas(doPrazo.porDia)} por dia até ${diaCurto(current.finishBy!)}` : ritmo > 0 ? `${Math.ceil(faltam / ritmo)} ${Math.ceil(faltam / ritmo) === 1 ? 'dia' : 'dias'} no seu ritmo` : `Faltam ${faltam} páginas`}</p>
           </div>
           <div className="hero-pe">
-            <p className="parou"><b>{current.currentPage}</b>/{current.totalPages}{state.goal.kind === 'pages' && <small>{metaDeHoje(state)} páginas hoje</small>}</p>
+            <p className="parou"><b>{current.currentPage}</b>/{current.totalPages}{(doPrazo?.porDia || state.goal.kind === 'pages') && <small>{doPrazo?.porDia ? `${Math.min(current.readToday, doPrazo.porDia)}/${doPrazo.porDia}` : metaDeHoje(state)} páginas hoje</small>}</p>
             <button className="btn" onClick={() => onBook(current.id)}>Continuar</button>
           </div>
           <i className="mare" style={{ width: `${Math.min(100, (current.currentPage / current.totalPages) * 100)}%` }} aria-hidden="true" />

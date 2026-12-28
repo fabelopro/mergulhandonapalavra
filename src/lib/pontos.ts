@@ -1,10 +1,20 @@
 import { inicioDaSemana, somarDias } from './datas';
 
 /**
- * Regras do jogo, usadas pelo servidor e pelas telas. A ideia é premiar a
- * constância: ler 200 páginas num dia vale o mesmo que cumprir a meta.
+ * Regras do jogo, usadas pelo servidor e pelas telas. O hábito diário vale
+ * pouco e sempre; terminar algo vale muito. Uma rotina completa rende perto de
+ * 5 pontos por dia, então um livro equivale a uns quatro dias e um curso, a dez.
  */
-export const PONTOS = { missao: 10, meta: 10, espalhe: 5, plano: 5, semanaPerfeita: 30, turma: 20, objetivo: 50 } as const;
+export const PONTOS = {
+  // Todo dia, uma vez cada
+  abrir: 1, missao: 1, meta: 1, plano: 1, espalhe: 3,
+  // Constância: 7 missões + 7 de bônus = 14 na semana inteira
+  semanaPerfeita: 7, dezDias: 5,
+  // Conclusões
+  capitulo: 1, livro: 20, curso: 50, objetivo: 20,
+  // Juntos
+  indicacao: 5, turma: 5, perfilApp: 10, perfilIgreja: 25,
+} as const;
 
 /** Missões por pessoa, na semana, para a turma bater a meta. */
 export const META_DA_TURMA = 5;
@@ -12,8 +22,9 @@ export const TURMA_MINIMA = 3;
 
 const FAIXAS: [number, string][] = [[10, 'Abissal'], [7, 'Águas profundas'], [5, 'Mar aberto'], [3, 'Recife'], [1, 'Superfície']];
 
-/** O nível n começa em 50 × n × (n − 1): 100, 300, 600, 1.000, 1.500… Sobe rápido no começo e depois pede constância. */
-const comecoDoNivel = (n: number) => 50 * n * (n - 1);
+/** O nível n começa em 15 × n × (n − 1): 30, 90, 180, 300, 450… Sobe rápido no começo e depois pede constância. */
+export const PASSO = 15;
+const comecoDoNivel = (n: number) => PASSO * n * (n - 1);
 export function nivelDe(pontos: number) {
   let n = 1;
   while (comecoDoNivel(n + 1) <= pontos) n += 1;

@@ -7,7 +7,7 @@ import type { AppState, BookStatus } from './tipos';
  * Os dados ficam no aparelho. Com DATABASE_URL, o app usa /api/app.
  */
 
-const KEY = 'mergulhando-demo-v3';
+const KEY = 'mergulhando-demo-v4';
 export const SESSION_KEY = 'mergulhando-sessao-v1';
 
 function seedState(): AppState {
@@ -15,16 +15,17 @@ function seedState(): AppState {
   return {
     user: { name: 'Fabio', photo: null, crop: null, role: 'aluno' },
     points: 20,
-    goal: { kind: 'pages', value: 20, todayPages: 10, todayMinutes: 0 },
+    goal: { kind: 'pages', value: 20, own: { kind: 'pages', value: 20 }, todayPages: 10, todayMinutes: 0 },
     books: [{
       id: 'vida-intelectual', title: 'A vida intelectual: seu espírito, suas condições, seus métodos', author: 'Antonin-Dalmace Sertillanges',
-      isbn: '9788594090195', totalPages: 217, currentPage: 50, status: 'Em jornada', rating: 5, startedAt: somarDias(hoje, -1), notes: [], cover: null, finishedAt: null,
+      isbn: '9788594090195', totalPages: 217, currentPage: 50, status: 'Em jornada', rating: 5, startedAt: somarDias(hoje, -1), notes: [], cover: null, finishedAt: null, finishBy: null, readToday: 0,
     }],
     clubs: [
       { id: 'clube-celula', cover: '/clubes/celula.webp', name: 'Clube da célula', book: 'Célula forte', cadence: 'Segundas · online', occupied: 1, capacity: null, members: [{ name: 'Fabio', photo: null, crop: null }], next: null, week: null },
       { id: 'clube-negocios', cover: '/clubes/negocios.webp', name: 'Clube de negócios', book: 'Estratégia e gestão', cadence: 'Quinzenal · híbrido', occupied: 1, capacity: 20, members: [{ name: 'Fabio', photo: null, crop: null }], next: null, week: null },
     ],
     openClubs: [],
+    profiles: [],
     courses: [],
     messages: [],
     events: [], banners: [], store: null, shares: [], achievements: [], celebrate: [], plan: { start: null, done: [] }, marks: [], yearGoal: 12, goals: [], reminder: null, mail: { on: false, verified: false },
@@ -60,7 +61,7 @@ export function aplicarLocal(s: AppState, acao: string, d: Dados): { estado: App
       return ok(s.missions.some((m) => m.date === hoje) ? s : { ...s, points: s.points + PONTOS.missao, missions: [...s.missions, { date: hoje, done: true }] });
     case 'livroAdicionar': {
       const id = `livro-${Date.now()}`;
-      return ok({ ...s, books: [{ id, title: d.titulo, author: d.autor, isbn: d.isbn, totalPages: d.paginas, currentPage: d.status === 'Concluído' ? d.paginas : (d.pagina ?? 0), status: d.status, rating: null, startedAt: d.status === 'Na fila' ? null : hoje, notes: [], cover: null, finishedAt: d.status === 'Concluído' ? hoje : null }, ...s.books] }, { novo: id });
+      return ok({ ...s, books: [{ id, title: d.titulo, author: d.autor, isbn: d.isbn, totalPages: d.paginas, currentPage: d.status === 'Concluído' ? d.paginas : (d.pagina ?? 0), status: d.status, rating: null, startedAt: d.status === 'Na fila' ? null : hoje, notes: [], cover: null, finishedAt: d.status === 'Concluído' ? hoje : null, finishBy: d.prazo ?? null, readToday: 0 }, ...s.books] }, { novo: id });
     }
     case 'leituraRegistrar': {
       const atual = s.books.find((b) => b.id === d.livro)!;
@@ -90,7 +91,8 @@ export function aplicarLocal(s: AppState, acao: string, d: Dados): { estado: App
       const nova = acao === 'versiculoAnotar' ? { ...atual, note: d.texto } : { ...atual, color: d.cor };
       return ok({ ...s, marks: [...(nova.color || nova.note ? [nova] : []), ...s.marks.filter((m) => !mesmo(m))] });
     }
-    case 'metaSalvar': return ok({ ...s, goal: { ...s.goal, kind: d.tipo, value: d.valor } });
+    case 'metaSalvar': return ok({ ...s, goal: { ...s.goal, kind: d.tipo, value: d.valor, own: { kind: d.tipo, value: d.valor } } });
+    case 'livroPrazo': return ok(livro(() => ({ finishBy: d.prazo ?? null })));
     case 'temaSalvar': return ok({ ...s, theme: d.tema });
     case 'bibliaPosicao': return ok({ ...s, bible: { book: d.livro, chapter: d.capitulo } });
     default: throw new Error('Disponível quando o banco de dados for ligado.');
