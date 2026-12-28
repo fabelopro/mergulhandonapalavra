@@ -1,6 +1,6 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import '../styles/app.css';
-import { Mascot } from './brand';
+import { Icone, Mestre } from './brand';
 import { api, aplicarTema, temaSalvo } from '../lib/api';
 
 interface Igreja { id: number; nome: string; cidade: string; uf: string }
@@ -26,35 +26,48 @@ function useEnvio(enviar: (dados: Record<string, unknown>) => Promise<void>) {
   return { erro, enviando, onSubmit };
 }
 
-const Senha = ({ nova = false }: { nova?: boolean }) => (
-  <label className="field">
-    <span>{nova ? 'Crie uma senha (8 caracteres ou mais)' : 'Senha'}</span>
-    <input name="senha" type="password" autoComplete={nova ? 'new-password' : 'current-password'} minLength={nova ? 8 : undefined} required />
-  </label>
-);
+function Senha({ nova = false }: { nova?: boolean }) {
+  const [visivel, setVisivel] = useState(false);
+  const id = useId();
+  return (
+  <div className="field">
+    <label htmlFor={id}>{nova ? 'Crie uma senha (8 caracteres ou mais)' : 'Senha'}</label>
+    <div className="com-botao">
+    <input id={id} name="senha" type={visivel ? 'text' : 'password'} autoComplete={nova ? 'new-password' : 'current-password'} minLength={nova ? 8 : undefined} required />
+    <button type="button" className="icone" aria-pressed={visivel} aria-label="Mostrar senha" onClick={() => setVisivel(!visivel)}><Icone nome="olho" tamanho={20} /></button>
+    </div>
+  </div>
+  );
+}
 
 const Ciente = () => <label className="check"><input name="ciente" type="checkbox" required /><span>{CIENTE}</span></label>;
 
 /** Entrada e cadastro do app. */
+const nomeLembrado = () => { try { return localStorage.getItem('mergulhando-nome') ?? ''; } catch { return ''; } };
+
 export function Conta({ demo, convite, onEnter }: { demo: boolean; convite?: string; onEnter: (papel?: string) => void }) {
   const [criando, setCriando] = useState(Boolean(convite) && !demo);
+  const [comConvite, setComConvite] = useState(false);
+  const [nome] = useState(nomeLembrado);
   const [igrejas, setIgrejas] = useState<Igreja[] | null>(null);
   useEffect(() => {
     if (criando && !igrejas) api<Igreja[]>('conta').then(setIgrejas, () => setIgrejas([]));
   }, [criando]);
   const { erro, enviando, onSubmit } = useEnvio(async (dados) => {
     if (demo) return onEnter();
-    onEnter((await api('conta', criando ? 'cadastrar' : 'entrar', dados)).papel);
+    const { papel } = await api('conta', criando ? 'cadastrar' : 'entrar', dados);
+    if (criando && dados.codigo) location.href = `/app?convite=${encodeURIComponent(String(dados.codigo).trim())}`;
+    else onEnter(papel);
   });
   return (
-    <main className="login">
-      <div className="mascot-row"><Mascot size={128} /></div>
-      <p className="eyebrow">Mergulhando na Palavra</p>
-      <h1>A Palavra, com calma.</h1>
-      <p className="lead">{convite ? 'Crie sua conta para entrar na turma.' : 'Leitura acompanhada, clube de leitura e uma missão por dia.'}</p>
+    <main className="login entrada">
+      <Mestre altura={criando ? 190 : 270} />
+      <h1>{criando ? 'Vire um mergulhador' : nome ? `Bom mergulho de novo, ${nome}` : 'Mergulhando na Palavra'}</h1>
+      <p className="lead">{convite ? 'Crie sua conta para entrar na turma.' : criando ? 'Leia, anote e caminhe com a sua igreja.' : 'Entre com seu e-mail e senha.'}</p>
       <form key={String(criando)} onSubmit={onSubmit}>
         {criando && (
           <>
+            {comConvite && <label className="field"><span>Código da turma</span><input name="codigo" autoCapitalize="characters" autoComplete="off" maxLength={40} required /></label>}
             <label className="field"><span>Nome</span><input name="nome" autoComplete="name" required maxLength={120} /></label>
             <label className="field">
               <span>Sua igreja</span>
@@ -71,11 +84,12 @@ export function Conta({ demo, convite, onEnter }: { demo: boolean; convite?: str
         <Senha nova={criando} />
         {criando && <Ciente />}
         {erro && <p className="error" role="alert">{erro}</p>}
-        <button className="btn" type="submit" disabled={enviando}>{criando ? 'Criar conta' : 'Entrar'}</button>
+        <button className="btn" type="submit" disabled={enviando}>{criando ? 'Criar conta' : <><Icone nome="cadeado" tamanho={18} /> Entrar</>}</button>
       </form>
       {!demo && (
         <>
-          <button className="btn-subtle" onClick={() => setCriando(!criando)}>{criando ? 'Já tenho conta' : 'Criar conta'}</button>
+          {!criando && <button className="btn-ghost largo" onClick={() => { setComConvite(true); setCriando(true); }}>Recebi um convite de turma</button>}
+          <button className="btn-subtle" onClick={() => { setComConvite(false); setCriando(!criando); }}>{criando ? 'Já tenho conta' : 'Criar conta'}</button>
           {!criando && <p className="muted" style={{ fontSize: 13 }}>Esqueceu a senha? Peça um novo link de acesso ao seu líder.</p>}
         </>
       )}
@@ -91,8 +105,8 @@ export default function DefinirAcesso({ token, nome, pedirCiencia }: { token?: s
     location.replace(token ? '/entrar' : '/painel');
   });
   return (
-    <main className="login">
-      <div className="mascot-row"><Mascot size={110} /></div>
+    <main className="login entrada">
+      <Mestre altura={200} />
       <h1>{token ? `Olá, ${nome}` : 'Primeiro acesso'}</h1>
       <p className="lead">{token ? 'Crie sua senha para entrar no Mergulhando.' : 'Crie a conta master com o código guardado na hospedagem.'}</p>
       <form onSubmit={onSubmit}>

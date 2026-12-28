@@ -18,7 +18,7 @@
 .filtros .seg { min-width: 240px; }
 
 .numeros { display: grid; grid-template-columns: minmax(240px, 5fr) 7fr; border-radius: 22px; overflow: hidden; background: var(--surface); border: 1px solid var(--border); }
-.numeros .principal { padding: 26px 28px; background: linear-gradient(150deg, var(--action), var(--abyss)); color: #fff; }
+.numeros .principal { padding: 26px 28px; background: linear-gradient(150deg, var(--hero), var(--fundo-mar)); color: #fff; }
 .numeros .principal strong { display: block; font-size: 60px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; }
 .numeros .principal span { display: block; margin-top: 10px; font-size: 15px; line-height: 1.4; }
 .numeros dl { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin: 0; padding: 26px 28px; align-content: center; }
@@ -69,7 +69,6 @@ a.btn-ghost { display: inline-flex; align-items: center; justify-content: center
 .folha fieldset .check { margin: 0 0 10px; font-size: 15px; color: var(--text); }
 .lado { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); column-gap: 12px; }
 .perigo { color: var(--error); }
-[data-theme='dark'] .perigo, [data-theme='dark'] .error { color: #ff9c94; }
 .resumo-pessoa dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 16px 0; }
 .resumo-pessoa dt { font-size: 13px; color: var(--muted); }
 .resumo-pessoa dd { margin: 4px 0 0; font-size: 20px; font-weight: 700; }

@@ -1,4 +1,5 @@
 ---
+import Publica from '../../layouts/Publica.astro';
 export const prerender = false;
 
 import { db, isDatabaseConfigured } from '../../lib/db';
@@ -13,75 +14,15 @@ if (!clube) Astro.response.status = 404;
 const cheia = Boolean(clube?.capacity && clube.membros >= clube.capacity);
 const title = clube ? `${clube.name} · Mergulhando na Palavra` : 'Convite · Mergulhando na Palavra';
 const description = clube ? `Você foi convidado para esta turma${clube.book_title ? `. Leitura: ${clube.book_title}` : ''}.` : 'Este convite não vale mais.';
-const canonical = new URL(`/convite/${codigo}`, Astro.site);
-const ogImage = new URL('/og.png', Astro.site);
 ---
 
-<!doctype html>
-<html lang="pt-BR">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{title}</title>
-    <meta name="description" content={description} />
-    <meta property="og:type" content="website" />
-    <meta property="og:locale" content="pt_BR" />
-    <meta property="og:title" content={title} />
-    <meta property="og:description" content={description} />
-    <meta property="og:url" content={canonical} />
-    <meta property="og:image" content={ogImage} />
-    <meta name="theme-color" content="#1d4ed8" />
-  </head>
-  <body>
-    <main>
-      <p class="eyebrow">Clube de leitura</p>
-      <h1>{clube ? clube.name : 'Este convite não vale mais'}</h1>
-      <p class="lead">
-        {!clube && 'Peça um novo link ao seu líder.'}
-        {clube && cheia && 'Esta turma está completa.'}
-        {clube && !cheia && (clube.book_title ? `Vamos ler juntos: ${clube.book_title}.` : 'Você foi convidado para ler junto.')}
-      </p>
-      {clube && !cheia && <a class="button" href={`/app?convite=${codigo}`}>Entrar na turma</a>}
-    </main>
-    <style>
-      body {
-        margin: 0;
-        background: #f6f8fb;
-        color: #071a3a;
-        font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
-      }
-      @media (prefers-color-scheme: dark) {
-        body { background: #05090f; color: #edf3ff; }
-        .lead { color: #a8b8cf; }
-        .eyebrow { color: #7fb0ff; }
-      }
-      main { max-width: 640px; margin: 0 auto; padding: 48px 20px 64px; }
-      .eyebrow {
-        margin: 0;
-        font-size: 11px;
-        letter-spacing: 0.12em;
-        text-transform: uppercase;
-        font-weight: 700;
-        color: #1d4ed8;
-      }
-      h1 {
-        font-family: Georgia, 'Times New Roman', serif;
-        font-size: clamp(30px, 6vw, 44px);
-        margin: 10px 0 12px;
-        font-weight: 600;
-      }
-      .lead { color: #47566b; line-height: 1.6; margin: 0 0 28px; }
-      .button {
-        display: inline-flex;
-        align-items: center;
-        min-height: 48px;
-        padding: 0 22px;
-        border-radius: 14px;
-        background: #1d4ed8;
-        color: #fff;
-        font-weight: 700;
-        text-decoration: none;
-      }
-    </style>
-  </body>
-</html>
+<Publica titulo={title} descricao={description} caminho={`/convite/${codigo}`} indexar={false}>
+  <p class="marca">Mergulhando na Palavra</p>
+  <h1>{clube ? clube.name : 'Este convite não vale mais'}</h1>
+  <p>
+    {!clube && 'Peça um novo link ao seu líder.'}
+    {clube && cheia && 'Esta turma está completa. Peça ao seu líder para abrir mais vagas.'}
+    {clube && !cheia && (clube.book_title ? `Sua turma vai mergulhar em ${clube.book_title}. Venha junto.` : 'Sua turma vai mergulhar junto. Venha também.')}
+  </p>
+  {clube && !cheia && <a class="botao" href={`/app?convite=${codigo}`}>Entrar na turma</a>}
+</Publica>

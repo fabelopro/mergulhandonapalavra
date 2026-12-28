@@ -2,6 +2,8 @@
   "dependencies": {
     "@astrojs/node": "^11.2.2",
     "@astrojs/react": "^7.1.11",
+    "@fontsource-variable/figtree": "^6.0.0",
+    "@fontsource-variable/newsreader": "^6.0.2",
     "astro": "^7.5.3",
     "mysql2": "^3.27.0",
     "react": "^19.3.1",

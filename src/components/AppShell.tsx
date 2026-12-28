@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import '../styles/app.css';
-import { Helmet, Mascot, BookCover } from './brand';
+import { BookCover, Helmet, Icone, Mestre } from './brand';
+import { BoasVindas } from './BoasVindas';
+import { BookDetail, BookForm, Library, metaDeHoje, Sessions, type Agir } from './Livros';
+import { Profile } from './Perfil';
 import { aplicarLocal, loadState, saveState, levelOf, SESSION_KEY } from '../lib/store';
-import type { AppState, BookStatus, Course } from '../lib/tipos';
+import type { AppState, Course } from '../lib/tipos';
 import { api, aplicarTema, temaSalvo } from '../lib/api';
 import { formatarDia, hojeIso, inicioDaSemana, somarDias } from '../lib/datas';
 import { versoDoDia } from '../lib/versiculos';
@@ -14,15 +17,14 @@ import { Conta } from './Conta';
  * roda em demonstração no aparelho (src/lib/store.ts). As telas são as mesmas.
  */
 
-/** Executa uma ação. Devolve o resultado, ou undefined se falhou (o aviso já aparece). */
-type Agir = (acao: string, dados?: Record<string, unknown>) => Promise<any>;
-
 type Tab = 'inicio' | 'biblia' | 'biblioteca' | 'clube' | 'missoes';
 type View =
   | { kind: 'tab'; tab: Tab }
   | { kind: 'book'; id: string }
   | { kind: 'profile' }
   | { kind: 'add-book' }
+  | { kind: 'edit-book'; id: string }
+  | { kind: 'sessions' }
   | { kind: 'course'; id: string }
   | { kind: 'messages' };
 
@@ -73,7 +75,10 @@ export default function AppShell({ modo, convite }: { modo: 'demo' | 'servidor';
   }, []);
 
   useEffect(() => {
-    if (state && fase === 'dentro') aplicarTema(state.theme);
+    if (state && fase === 'dentro') {
+      aplicarTema(state.theme);
+      try { localStorage.setItem('mergulhando-nome', state.user.name.split(' ')[0]); } catch { /* sem armazenamento */ }
+    }
     if (state && demo) saveState(state);
   }, [state, fase]);
 
@@ -101,7 +106,6 @@ export default function AppShell({ modo, convite }: { modo: 'demo' | 'servidor';
   if (fase === 'falha') {
     return (
       <main className="login">
-        <Mascot size={110} />
         <p className="lead" role="alert">{aviso || 'Não deu certo abrir o app agora.'}</p>
         <button className="btn" onClick={() => { setFase('abrindo'); void abrir(); }}>Tentar de novo</button>
       </main>
@@ -121,7 +125,9 @@ export default function AppShell({ modo, convite }: { modo: 'demo' | 'servidor';
     );
   }
 
-  const tab: Tab = view.kind === 'tab' ? view.tab : view.kind === 'book' || view.kind === 'add-book' ? 'biblioteca' : view.kind === 'course' ? 'clube' : 'inicio';
+  if (!state.welcomed) return <><BoasVindas state={state} agir={agir} onFim={(livro) => setView(livro ? { kind: 'add-book' } : { kind: 'tab', tab: 'inicio' })} />{aviso && <p className="toast" role="alert">{aviso}</p>}</>;
+
+  const tab: Tab = view.kind === 'tab' ? view.tab : ['book', 'add-book', 'edit-book', 'sessions'].includes(view.kind) ? 'biblioteca' : view.kind === 'course' ? 'clube' : 'inicio';
   const go = (t: Tab) => setView({ kind: 'tab', tab: t });
 
   const completeMission = async () => {
@@ -139,17 +145,27 @@ export default function AppShell({ modo, convite }: { modo: 'demo' | 'servidor';
           onMessages={() => setView({ kind: 'messages' })}
           onBook={(id) => setView({ kind: 'book', id })}
           onClub={() => go('clube')}
+          onLibrary={() => go('biblioteca')}
           onMission={completeMission}
         />
       )}
       {view.kind === 'tab' && view.tab === 'biblia' && <Bible state={state} agir={agir} />}
       {view.kind === 'tab' && view.tab === 'biblioteca' && (
-        <Library state={state} onBook={(id) => setView({ kind: 'book', id })} onAdd={() => setView({ kind: 'add-book' })} />
+        <Library state={state} onBook={(id) => setView({ kind: 'book', id })} onAdd={() => setView({ kind: 'add-book' })} onSessions={() => setView({ kind: 'sessions' })} />
       )}
       {view.kind === 'tab' && view.tab === 'clube' && <Club state={state} agir={agir} onCourse={(id) => setView({ kind: 'course', id })} />}
       {view.kind === 'tab' && view.tab === 'missoes' && <Missions state={state} onMission={completeMission} />}
-      {view.kind === 'book' && <BookDetail key={view.id} state={state} bookId={view.id} agir={agir} onBack={() => go('biblioteca')} />}
-      {view.kind === 'add-book' && <AddBook agir={agir} onDone={(id) => setView({ kind: 'book', id })} onBack={() => go('biblioteca')} />}
+      {view.kind === 'book' && <BookDetail key={view.id} state={state} bookId={view.id} agir={agir} onBack={() => go('biblioteca')} onEdit={() => setView({ kind: 'edit-book', id: view.id })} />}
+      {(view.kind === 'add-book' || view.kind === 'edit-book') && (
+        <BookForm
+          livro={view.kind === 'edit-book' ? state.books.find((b) => b.id === view.id) : undefined}
+          agir={agir}
+          onDone={(id) => setView({ kind: 'book', id })}
+          onBack={() => (view.kind === 'edit-book' ? setView({ kind: 'book', id: view.id }) : go('biblioteca'))}
+          onDeleted={() => go('biblioteca')}
+        />
+      )}
+      {view.kind === 'sessions' && <Sessions state={state} onBack={() => go('biblioteca')} />}
       {view.kind === 'course' && <CourseDetail course={state.courses.find((c) => c.id === view.id)} agir={agir} onBack={() => go('clube')} />}
       {view.kind === 'messages' && <Messages state={state} agir={agir} onBack={() => go('inicio')} />}
       {view.kind === 'profile' && (
@@ -190,12 +206,7 @@ export default function AppShell({ modo, convite }: { modo: 'demo' | 'servidor';
       {celebrating && (
         <div className="celebrate" role="dialog" aria-label="Missão concluída">
           <div className="card">
-            <div className="bubbles" aria-hidden="true">
-              {[18, 42, 66, 84].map((left, i) => (
-                <i key={left} style={{ left: `${left}%`, width: 10 + i * 4, height: 10 + i * 4 }} />
-              ))}
-            </div>
-            <Mascot size={110} />
+            <Mestre altura={220} />
             <h2>Missão de hoje feita</h2>
             <p>
               <span className="mark mark-gold">+1</span>
@@ -242,6 +253,7 @@ function Home({
   onMessages,
   onBook,
   onClub,
+  onLibrary,
   onMission,
 }: {
   state: AppState;
@@ -249,6 +261,7 @@ function Home({
   onMessages: () => void;
   onBook: (id: string) => void;
   onClub: () => void;
+  onLibrary: () => void;
   onMission: () => void;
 }) {
   const current = state.books.find((b) => b.status === 'Em jornada');
@@ -257,7 +270,7 @@ function Home({
     <>
       <header className="home-head">
         <button className="avatar-btn" onClick={onProfile} aria-label="Meu perfil">
-          <Helmet name={state.user.name} photo={state.user.photo} size={56} level={levelOf(state.points)} />
+          <Helmet {...state.user} size={60} level={levelOf(state.points)} />
         </button>
         <div className="who">
           <p className="hello">Olá, {state.user.name}</p>
@@ -271,14 +284,14 @@ function Home({
             {novas > 0 && <span>{novas}</span>}
           </button>
         )}
-        <span className="mark">{state.points} pts</span>
+        <span className="mark">{state.points} {state.points === 1 ? 'pt' : 'pts'}</span>
       </header>
 
       {current ? (
         <section className="hero" aria-label="Onde você parou">
           <p className="eyebrow">Onde você parou</p>
           <div className="hero-row">
-            <BookCover title={current.title} author={current.author} large />
+            <BookCover {...current} large />
             <div style={{ flex: 1, minWidth: 0 }}>
               <h2>{current.title}</h2>
               <p className="author">{current.author}</p>
@@ -296,8 +309,9 @@ function Home({
         </section>
       ) : (
         <section className="card empty">
-          <Mascot size={84} />
-          <p>Nenhum livro em jornada. Adicione o primeiro na Biblioteca.</p>
+          <h2>Nenhum livro em jornada</h2>
+          <p>Escolha o próximo e continue de onde parar.</p>
+          <button className="btn" onClick={onLibrary}>Abrir a Biblioteca</button>
         </section>
       )}
 
@@ -328,252 +342,6 @@ function Home({
           ))}
         </div>
       )}
-    </>
-  );
-}
-
-const STATUSES: BookStatus[] = ['Na fila', 'Em jornada', 'Concluído', 'Pausado'];
-
-function Library({
-  state,
-  onBook,
-  onAdd,
-}: {
-  state: AppState;
-  onBook: (id: string) => void;
-  onAdd: () => void;
-}) {
-  const [filter, setFilter] = useState<BookStatus | 'Todos'>('Todos');
-  const books = state.books.filter((b) => filter === 'Todos' || b.status === filter);
-  return (
-    <>
-      <p className="eyebrow">Biblioteca</p>
-      <h1 className="screen">Seus livros</h1>
-      <div className="chips" style={{ marginBottom: 16 }}>
-        {(['Todos', ...STATUSES] as const).map((s) => (
-          <button key={s} className="chip" aria-pressed={filter === s} onClick={() => setFilter(s)}>
-            {s}
-          </button>
-        ))}
-      </div>
-      {books.length === 0 ? (
-        <section className="card empty">
-          <Mascot size={84} />
-          <p>Nada por aqui ainda.</p>
-          <button className="btn" onClick={onAdd}>
-            Adicionar livro
-          </button>
-        </section>
-      ) : (
-        books.map((book) => (
-          <button key={book.id} className="card book-row" onClick={() => onBook(book.id)}>
-            <BookCover title={book.title} author={book.author} />
-            <span className="grow">
-              <span className="status">{book.status}</span>
-              <h3>{book.title}</h3>
-              <p className="author">{book.author}</p>
-              <span className="bar" aria-hidden="true">
-                <i style={{ width: `${Math.min(100, (book.currentPage / book.totalPages) * 100)}%` }} />
-              </span>
-            </span>
-            <span className="mark">
-              {book.currentPage}/{book.totalPages}
-            </span>
-          </button>
-        ))
-      )}
-      {books.length > 0 && (
-        <button className="btn" style={{ width: '100%', marginTop: 8 }} onClick={onAdd}>
-          Adicionar livro
-        </button>
-      )}
-    </>
-  );
-}
-
-function BookDetail({
-  state,
-  bookId,
-  agir,
-  onBack,
-}: {
-  state: AppState;
-  bookId: string;
-  agir: Agir;
-  onBack: () => void;
-}) {
-  const book = state.books.find((b) => b.id === bookId);
-  const [page, setPage] = useState<string>(String(book?.currentPage ?? 0));
-  const [minutes, setMinutes] = useState('');
-  const [note, setNote] = useState('');
-  const [saved, setSaved] = useState(false);
-  if (!book) return <p className="muted">Livro não encontrado.</p>;
-
-  const register = async () => {
-    setSaved(false);
-    const ok = await agir('leituraRegistrar', { livro: book.id, pagina: Math.min(book.totalPages, Number(page) || 0), minutos: Number(minutes) || 0 });
-    if (!ok) return;
-    setMinutes('');
-    setSaved(true);
-  };
-
-  const goalMark =
-    state.goal.kind === 'pages'
-      ? `${Math.min(state.goal.todayPages, state.goal.value)}/${state.goal.value}`
-      : `${state.goal.value} min`;
-
-  return (
-    <>
-      <button className="btn-subtle" onClick={onBack}>
-        ← Biblioteca
-      </button>
-      <div className="detail-head" style={{ marginTop: 8 }}>
-        <BookCover title={book.title} author={book.author} large />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <span className="status">{book.status}</span>
-          <h1>{book.title}</h1>
-          <p className="muted" style={{ margin: '0 0 10px' }}>
-            {book.author}
-          </p>
-          <span className="mark">
-            {book.currentPage}/{book.totalPages}
-          </span>
-          <div className="bar" style={{ marginTop: 12 }} aria-hidden="true">
-            <i style={{ width: `${Math.min(100, (book.currentPage / book.totalPages) * 100)}%` }} />
-          </div>
-        </div>
-      </div>
-
-      <section className="card" style={{ marginTop: 20 }} aria-label="Atualizar leitura">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-          <strong>Atualizar leitura</strong>
-          <span className="mark">{goalMark}</span>
-        </div>
-        <div className="chips" style={{ marginBottom: 14 }}>
-          {[5, 10, 15, 20].map((n) => (
-            <button
-              key={n}
-              className="chip"
-              onClick={() => setPage(String(Math.min(book.totalPages, (parseInt(page, 10) || 0) + n)))}
-            >
-              +{n}
-            </button>
-          ))}
-        </div>
-        <div className="page-form">
-          <label className="field">
-            <span>Página onde parou</span>
-            <input inputMode="numeric" value={page} onChange={(e) => setPage(e.target.value)} />
-          </label>
-          <label className="field">
-            <span>Minutos (opcional)</span>
-            <input inputMode="numeric" value={minutes} onChange={(e) => setMinutes(e.target.value)} />
-          </label>
-          <button className="btn" onClick={register}>
-            Registrar
-          </button>
-        </div>
-        {saved && <p className="done-tag" style={{ marginTop: 12 }}>Leitura registrada.</p>}
-        <div className="chips" style={{ marginTop: 16 }}>
-          {STATUSES.map((s) => (
-            <button key={s} className="chip" aria-pressed={book.status === s} onClick={() => agir('livroStatus', { livro: book.id, status: s })}>
-              {s}
-            </button>
-          ))}
-        </div>
-      </section>
-
-      <h2 className="block">Anotações</h2>
-      <section className="card">
-        {book.notes.length === 0 && <p className="muted">Anote o que ficar da leitura.</p>}
-        {book.notes.map((n) => (
-          <div className="note" key={n.id}>
-            <p>{n.text}</p>
-            <small>
-              {n.page != null ? `Pág. ${n.page} · ` : ''}
-              {formatarDia(n.date)}
-            </small>
-          </div>
-        ))}
-        {book.status === 'Concluído' && book.notes.length > 0 && (
-          <p className="muted" style={{ marginTop: 14 }}>
-            Compilado pronto: {book.notes.length} anotações deste livro.
-          </p>
-        )}
-        <label className="field" style={{ marginTop: 16 }}>
-          <span>Nova anotação</span>
-          <textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} />
-        </label>
-        <button
-          className="btn-ghost"
-          onClick={async () => {
-            if (note.trim() && (await agir('notaAdicionar', { livro: book.id, texto: note.trim() }))) setNote('');
-          }}
-        >
-          Guardar anotação
-        </button>
-      </section>
-    </>
-  );
-}
-
-function AddBook({
-  agir,
-  onDone,
-  onBack,
-}: {
-  agir: Agir;
-  onDone: (id: string) => void;
-  onBack: () => void;
-}) {
-  const [title, setTitle] = useState('');
-  const [author, setAuthor] = useState('');
-  const [isbn, setIsbn] = useState('');
-  const [pages, setPages] = useState('');
-  const [status, setStatus] = useState<BookStatus>('Na fila');
-  return (
-    <>
-      <button className="btn-subtle" onClick={onBack}>
-        ← Biblioteca
-      </button>
-      <h1 className="screen" style={{ marginTop: 8 }}>
-        Adicionar livro
-      </h1>
-      <form
-        className="card"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          const criado = await agir('livroAdicionar', { titulo: title.trim(), autor: author.trim(), isbn: isbn.trim(), paginas: Number(pages), status });
-          if (criado) onDone(criado.novo);
-        }}
-      >
-        <label className="field">
-          <span>Título</span>
-          <input value={title} onChange={(e) => setTitle(e.target.value)} required />
-        </label>
-        <label className="field">
-          <span>Autor</span>
-          <input value={author} onChange={(e) => setAuthor(e.target.value)} />
-        </label>
-        <label className="field">
-          <span>ISBN</span>
-          <input inputMode="numeric" value={isbn} onChange={(e) => setIsbn(e.target.value)} placeholder="978…" />
-        </label>
-        <label className="field">
-          <span>Páginas</span>
-          <input type="number" min="1" max="20000" inputMode="numeric" value={pages} onChange={(e) => setPages(e.target.value)} required />
-        </label>
-        <div className="chips" style={{ marginBottom: 16 }}>
-          {STATUSES.map((s) => (
-            <button type="button" key={s} className="chip" aria-pressed={status === s} onClick={() => setStatus(s)}>
-              {s}
-            </button>
-          ))}
-        </div>
-        <button className="btn" type="submit" style={{ width: '100%' }}>
-          Adicionar
-        </button>
-      </form>
     </>
   );
 }
@@ -613,7 +381,6 @@ function Bible({ state, agir }: { state: AppState; agir: Agir }) {
 
   return (
     <>
-      <p className="eyebrow">Bíblia</p>
       <h1 className="screen">
         {livro.name} {lugar.chapter}
       </h1>
@@ -658,8 +425,8 @@ function Club({ state, agir, onCourse }: { state: AppState; agir: Agir; onCourse
   const [codigo, setCodigo] = useState('');
   return (
     <>
-      <p className="eyebrow">Clube</p>
-      <h1 className="screen">Clube de leitura</h1>
+      <h1 className="screen">Clube</h1>
+      {state.clubs.length === 0 && <section className="card empty"><h2>Entre numa turma</h2><p>Peça o código ao seu líder e leia junto.</p></section>}
       {state.clubs.map((club) => (
         <section className="card" key={club.id} style={{ marginBottom: 14 }} aria-label={club.name}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'start' }}>
@@ -669,13 +436,9 @@ function Club({ state, agir, onCourse }: { state: AppState; agir: Agir; onCourse
             </div>
             <span className="mark">{vagas(club)}</span>
           </div>
-          <div style={{ display: 'flex', gap: 8, marginTop: 14, alignItems: 'center', flexWrap: 'wrap' }}>
-            {club.members.slice(0, 8).map((m, i) => (
-              <Helmet key={i} name={m} photo={m === state.user.name ? state.user.photo : null} size={40} />
-            ))}
-            <span className="muted" style={{ fontSize: 13 }}>
-              {club.members.slice(0, 8).join(', ')}{club.members.length > 8 ? ` +${club.members.length - 8}` : ''}
-            </span>
+          <div className="formacao">
+            {club.members.slice(0, 10).map((m, i) => <Helmet key={i} {...m} size={48} />)}
+            {club.members.length > 10 && <span className="num">+{club.members.length - 10}</span>}
           </div>
         </section>
       ))}
@@ -766,10 +529,7 @@ function Missions({ state, onMission }: { state: AppState; onMission: () => void
   for (let d = diasFeitos.has(today) ? today : ontem; diasFeitos.has(d); d = somarDias(d, -1)) sequencia += 1;
   const paginas = state.books.reduce((a, b) => a + b.currentPage, 0);
   const level = levelOf(state.points);
-  const goalMark =
-    state.goal.kind === 'pages'
-      ? `${Math.min(state.goal.todayPages, state.goal.value)}/${state.goal.value}`
-      : `${state.goal.value} min`;
+  const goalMark = metaDeHoje(state);
   const achievements = [
     { name: 'Primeira leitura', unlocked: paginas > 0, progress: '0/1' },
     { name: 'Três dias seguidos', unlocked: sequencia >= 3, progress: `${Math.min(sequencia, 3)}/3` },
@@ -779,8 +539,7 @@ function Missions({ state, onMission }: { state: AppState; onMission: () => void
   ];
   return (
     <>
-      <p className="eyebrow">Missões</p>
-      <h1 className="screen">Seu caminho</h1>
+      <h1 className="screen">Missões</h1>
 
       <h2 className="block" style={{ marginTop: 0 }}>Hoje</h2>
       <MissionCard state={state} onMission={onMission} />
@@ -837,13 +596,12 @@ function Missions({ state, onMission }: { state: AppState; onMission: () => void
         {achievements.map((a) => (
           <div className={`ach${a.unlocked ? ' unlocked' : ''}`} key={a.name}>
             <span className="medal" aria-hidden="true">
-              {a.unlocked ? '★' : '·'}
+              {a.unlocked ? <Icone nome="certo" tamanho={20} /> : null}
             </span>
             <div style={{ flex: 1 }}>
               <p>{a.name}</p>
               <small>{a.unlocked ? 'Conquistada' : a.progress}</small>
             </div>
-            {a.unlocked && <span className="mark mark-gold">✓</span>}
           </div>
         ))}
       </section>
@@ -851,144 +609,3 @@ function Missions({ state, onMission }: { state: AppState; onMission: () => void
   );
 }
 
-function Profile({
-  state,
-  demo,
-  agir,
-  onBack,
-  onLogout,
-}: {
-  state: AppState;
-  demo: boolean;
-  agir: Agir;
-  onBack: () => void;
-  onLogout: () => void;
-}) {
-  const fileRef = useRef<HTMLInputElement>(null);
-  const [name, setName] = useState(state.user.name);
-  return (
-    <>
-      <button className="btn-subtle" onClick={onBack}>
-        ← Início
-      </button>
-      <h1 className="screen" style={{ marginTop: 8 }}>
-        Meu perfil
-      </h1>
-      <div className="profile-head">
-        <Helmet name={state.user.name} photo={state.user.photo} size={128} level={levelOf(state.points)} />
-        <div>
-          <button className="btn-subtle" onClick={() => fileRef.current?.click()}>
-            {state.user.photo ? 'Trocar foto' : 'Adicionar foto'}
-          </button>
-          {state.user.photo && (
-            <button
-              className="btn-subtle"
-              onClick={() => agir('fotoSalvar', { foto: null })}
-            >
-              Remover
-            </button>
-          )}
-        </div>
-        <input
-          ref={fileRef}
-          type="file"
-          accept="image/*"
-          hidden
-          onChange={async (e) => {
-            const file = e.target.files?.[0];
-            e.target.value = '';
-            if (file) await agir('fotoSalvar', { foto: await reduzirFoto(file) });
-          }}
-        />
-      </div>
-      {state.user.email && <p className="muted" style={{ textAlign: 'center', margin: '-8px 0 18px' }}>{state.user.email}{state.user.church && <><br />{state.user.church}</>}</p>}
-      <section className="card">
-        <label className="field">
-          <span>Nome</span>
-          <input value={name} onChange={(e) => setName(e.target.value)} />
-        </label>
-        <button
-          className="btn-ghost"
-          onClick={() => name.trim() && agir('perfilSalvar', { nome: name.trim() })}
-        >
-          Salvar nome
-        </button>
-        <h2 className="block">Tema</h2>
-        <div className="seg" role="group" aria-label="Tema">
-          <button aria-pressed={state.theme === 'light'} onClick={() => agir('temaSalvar', { tema: 'light' })}>
-            Claro
-          </button>
-          <button aria-pressed={state.theme === 'dark'} onClick={() => agir('temaSalvar', { tema: 'dark' })}>
-            Escuro
-          </button>
-        </div>
-        <h2 className="block">Meta do dia</h2>
-        <div className="seg" role="group" aria-label="Meta do dia">
-          <button
-            aria-pressed={state.goal.kind === 'pages'}
-            onClick={() => agir('metaSalvar', { tipo: 'pages', valor: 20 })}
-          >
-            20 páginas
-          </button>
-          <button
-            aria-pressed={state.goal.kind === 'minutes'}
-            onClick={() => agir('metaSalvar', { tipo: 'minutes', valor: 20 })}
-          >
-            20 min
-          </button>
-        </div>
-      </section>
-      {!demo && <TrocarSenha />}
-      {state.user.role !== 'aluno' && <a className="btn" style={{ width: '100%', marginTop: 16 }} href="/painel">Abrir o painel</a>}
-      <button className="btn-ghost" style={{ width: '100%', marginTop: 16 }} onClick={onLogout}>
-        Sair
-      </button>
-    </>
-  );
-}
-
-/** Corta em quadrado e reduz a 320px, para carregar rápido e caber no banco. */
-async function reduzirFoto(file: File): Promise<string> {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = new Image();
-    img.src = url;
-    await img.decode();
-    const lado = Math.min(img.naturalWidth, img.naturalHeight);
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 320;
-    canvas.getContext('2d')!.drawImage(img, (img.naturalWidth - lado) / 2, (img.naturalHeight - lado) / 2, lado, lado, 0, 0, 320, 320);
-    return canvas.toDataURL('image/jpeg', 0.85);
-  } catch {
-    return '';
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
-
-function TrocarSenha() {
-  const [aviso, setAviso] = useState('');
-  return (
-    <details className="card aula" style={{ marginTop: 16 }}>
-      <summary><span>Trocar senha</span></summary>
-      <form
-        onSubmit={async (e) => {
-          e.preventDefault();
-          const form = e.currentTarget;
-          try {
-            await api('conta', 'trocarSenha', Object.fromEntries(new FormData(form)));
-            form.reset();
-            setAviso('Senha trocada. Os outros aparelhos foram desconectados.');
-          } catch (erro) {
-            setAviso((erro as Error).message);
-          }
-        }}
-      >
-        <label className="field"><span>Senha atual</span><input name="atual" type="password" autoComplete="current-password" required /></label>
-        <label className="field"><span>Nova senha</span><input name="senha" type="password" autoComplete="new-password" minLength={8} required /></label>
-        {aviso && <p role="status" style={{ margin: '0 0 12px' }}>{aviso}</p>}
-        <button className="btn-ghost" type="submit">Salvar senha</button>
-      </form>
-    </details>
-  );
-}

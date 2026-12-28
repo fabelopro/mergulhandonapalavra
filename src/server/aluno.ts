@@ -1,6 +1,6 @@
 import { db, transacao, type Consulta } from '../lib/db';
 import { hojeIso, inicioDaSemana, somarDias } from '../lib/datas';
-import type { AppState, BookStatus } from '../lib/tipos';
+import type { AppState, BookStatus, Crop } from '../lib/tipos';
 import { BOOKS } from '../lib/bible-books';
 import { versoDoDia } from '../lib/versiculos';
 import { entrarNoClube, type Usuario } from './conta';
@@ -16,17 +16,28 @@ const CADENCIAS: Record<string, string> = { semanal: 'Semanal', quinzenal: 'Quin
 export const encontroDoClube = (c: { cadence?: string; weekday?: number | null; format?: string }) =>
   [c.weekday != null && c.cadence !== 'quinzenal' && c.cadence !== 'mensal' ? DIAS[c.weekday] : c.cadence ? CADENCIAS[c.cadence] : null, c.format ? FORMATOS[c.format] : null].filter(Boolean).join(' · ');
 
+/** Conforme o banco, a coluna JSON chega como texto ou já convertida ("dark" vira dark). */
+function lerJson(valor: unknown): any {
+  if (typeof valor !== 'string') return valor ?? null;
+  try {
+    return JSON.parse(valor);
+  } catch {
+    return valor;
+  }
+}
+const urlDaFoto = (id: number, versao: number | null) => (versao ? `/api/foto/${id}?v=${versao}` : null);
+
 export async function estadoDoAluno(u: Usuario): Promise<AppState> {
   const hoje = hojeIso();
-  const [conta, livros, notas, metas, lido, missoes, clubes, membros, cursos, aulas, mensagens, ajustes] = await Promise.all([
-    db.uma('SELECT u.name, u.email, u.role, u.total_points, c.name AS igreja, c.city, UNIX_TIMESTAMP(p.updated_at) AS foto FROM users u LEFT JOIN churches c ON c.id = u.church_id LEFT JOIN user_photos p ON p.user_id = u.id WHERE u.id = ?', [u.id]),
-    db.linhas('SELECT * FROM user_books WHERE user_id = ? ORDER BY updated_at DESC, id DESC', [u.id]),
+  const [conta, livros, notas, metas, lido, missoes, clubes, membros, cursos, aulas, mensagens, ajustes, leituras] = await Promise.all([
+    db.uma('SELECT u.name, u.email, u.role, u.total_points, u.avatar_crop, c.name AS igreja, c.city, UNIX_TIMESTAMP(p.updated_at) AS foto FROM users u LEFT JOIN churches c ON c.id = u.church_id LEFT JOIN user_photos p ON p.user_id = u.id WHERE u.id = ?', [u.id]),
+    db.linhas('SELECT b.*, UNIX_TIMESTAMP(c.updated_at) AS capa FROM user_books b LEFT JOIN book_covers c ON c.user_book_id = b.id WHERE b.user_id = ? ORDER BY b.updated_at DESC, b.id DESC', [u.id]),
     db.linhas('SELECT id, user_book_id, page, body, DATE(CONVERT_TZ(created_at, "+00:00", "-03:00")) AS dia FROM book_notes WHERE user_id = ? ORDER BY id', [u.id]),
     db.uma('SELECT goal_type, goal_value FROM daily_goals WHERE user_id = ? AND effective_from <= ? ORDER BY effective_from DESC LIMIT 1', [u.id, hoje]),
     db.uma('SELECT COALESCE(SUM(pages_read), 0) AS paginas, COALESCE(SUM(minutes), 0) AS minutos FROM reading_logs WHERE user_id = ? AND logged_on = ?', [u.id, hoje]),
     db.linhas('SELECT m.mission_date AS dia FROM mission_completions c JOIN daily_missions m ON m.id = c.mission_id WHERE c.user_id = ? ORDER BY m.mission_date DESC LIMIT 60', [u.id]),
     db.linhas("SELECT c.* FROM club_members m JOIN clubs c ON c.id = m.club_id WHERE m.user_id = ? AND m.status = 'active' AND c.status <> 'archived' ORDER BY c.name", [u.id]),
-    db.linhas("SELECT m.club_id, u.name FROM club_members eu JOIN club_members m ON m.club_id = eu.club_id AND m.status = 'active' JOIN users u ON u.id = m.user_id WHERE eu.user_id = ? AND eu.status = 'active' ORDER BY m.id", [u.id]),
+    db.linhas("SELECT m.club_id, u.id, u.name, u.avatar_crop, UNIX_TIMESTAMP(p.updated_at) AS foto FROM club_members eu JOIN club_members m ON m.club_id = eu.club_id AND m.status = 'active' JOIN users u ON u.id = m.user_id LEFT JOIN user_photos p ON p.user_id = u.id WHERE eu.user_id = ? AND eu.status = 'active' ORDER BY m.id", [u.id]),
     db.linhas(
       `SELECT c.*, eu.id IS NOT NULL AS inscrito, (SELECT COUNT(*) FROM enrollments e WHERE e.course_id = c.id AND e.status IN ('enrolled','attended')) AS ocupadas
        FROM courses c LEFT JOIN enrollments eu ON eu.course_id = c.id AND eu.user_id = ? AND eu.status IN ('enrolled','attended')
@@ -40,24 +51,23 @@ export async function estadoDoAluno(u: Usuario): Promise<AppState> {
       [u.id],
     ),
     db.linhas('SELECT m.id, m.title, m.body, DATE(CONVERT_TZ(m.sent_at, "+00:00", "-03:00")) AS dia, r.read_at IS NOT NULL AS lida FROM message_recipients r JOIN messages m ON m.id = r.message_id WHERE r.user_id = ? ORDER BY m.id DESC LIMIT 50', [u.id]),
-    db.linhas("SELECT setting_key, setting_value FROM user_settings WHERE user_id = ? AND setting_key IN ('tema','biblia')", [u.id]),
+    db.linhas("SELECT setting_key, setting_value FROM user_settings WHERE user_id = ? AND setting_key IN ('tema','biblia','boasvindas')", [u.id]),
+    db.linhas('SELECT l.logged_on AS dia, b.title AS livro, SUM(l.pages_read) AS paginas, COALESCE(SUM(l.minutes), 0) AS minutos FROM reading_logs l JOIN user_books b ON b.id = l.user_book_id WHERE l.user_id = ? AND l.logged_on >= ? GROUP BY l.logged_on, b.id, b.title ORDER BY l.logged_on DESC LIMIT 1000', [u.id, somarDias(hoje, -400)]),
   ]);
-  const ajuste = (chave: string) => {
-    const valor = ajustes.find((a) => a.setting_key === chave)?.setting_value;
-    return typeof valor === 'string' ? JSON.parse(valor) : valor;
-  };
+  const ajuste = (chave: string) => lerJson(ajustes.find((a) => a.setting_key === chave)?.setting_value);
   return {
-    user: { name: conta!.name, email: conta!.email, role: conta!.role, church: conta!.igreja ? `${conta!.igreja} · ${conta!.city}` : undefined, photo: conta!.foto ? `/api/foto/${u.id}?v=${conta!.foto}` : null },
+    user: { name: conta!.name, email: conta!.email, role: conta!.role, church: conta!.igreja ? `${conta!.igreja} · ${conta!.city}` : undefined, photo: urlDaFoto(u.id, conta!.foto), crop: lerJson(conta!.avatar_crop) },
     points: conta!.total_points,
     goal: { kind: metas?.goal_type ?? 'pages', value: metas?.goal_value ?? 20, todayPages: Number(lido!.paginas), todayMinutes: Number(lido!.minutos) },
     books: livros.map((l) => ({
       id: String(l.id), title: l.title, author: l.author ?? '', isbn: l.isbn13 ?? '', totalPages: l.total_pages ?? 1, currentPage: l.current_page,
-      status: STATUS[l.status], rating: l.rating, startedAt: l.started_at?.slice(0, 10) ?? null,
+      status: STATUS[l.status], rating: l.rating, startedAt: l.started_at?.slice(0, 10) ?? null, cover: l.capa ? `/api/capa/${l.id}?v=${l.capa}` : null,
       notes: notas.filter((n) => n.user_book_id === l.id).map((n) => ({ id: String(n.id), page: n.page, text: n.body, date: n.dia })),
     })),
+    sessions: leituras.map((l) => ({ date: l.dia, book: l.livro, pages: Number(l.paginas), minutes: Number(l.minutos) })),
     clubs: clubes.map((c) => {
-      const nomes = membros.filter((m) => m.club_id === c.id).map((m) => m.name as string);
-      return { id: String(c.id), name: c.name, book: c.book_title ?? '', cadence: encontroDoClube(c), occupied: nomes.length, capacity: c.capacity, members: nomes };
+      const turma = membros.filter((m) => m.club_id === c.id).map((m) => ({ name: m.name as string, photo: urlDaFoto(m.id, m.foto), crop: lerJson(m.avatar_crop) as Crop | null }));
+      return { id: String(c.id), name: c.name, book: c.book_title ?? '', cadence: encontroDoClube(c), occupied: turma.length, capacity: c.capacity, members: turma };
     }),
     courses: cursos.map((c) => ({
       id: String(c.id), title: c.title, description: c.description ?? '', occupied: c.ocupadas, capacity: c.capacity, enrolled: Boolean(c.inscrito),
@@ -68,6 +78,7 @@ export async function estadoDoAluno(u: Usuario): Promise<AppState> {
     missions: missoes.map((m) => ({ date: m.dia, done: true })).reverse(),
     bible: ajuste('biblia') ?? { book: 'GEN', chapter: 1 },
     theme: ajuste('tema') ?? 'light',
+    welcomed: Boolean(ajuste('boasvindas')) || livros.length > 0,
   };
 }
 
@@ -79,33 +90,82 @@ async function creditar(tx: Consulta, u: Usuario, origem: string, pontos: number
   if (credito.afetadas) await tx.gravar('UPDATE users SET total_points = (SELECT COALESCE(SUM(points), 0) FROM points_ledger WHERE user_id = ?) WHERE id = ?', [u.id, u.id]);
 }
 
+/** Só aceita JPEG de verdade, já reduzido pelo app. */
+function lerJpeg(valor: unknown): Buffer {
+  const [, base64] = String(valor ?? '').match(/^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/) ?? [];
+  const imagem = Buffer.from(base64 ?? '', 'base64');
+  if (imagem.length < 100 || imagem.length > 280_000 || imagem.readUIntBE(0, 3) !== 0xffd8ff) throw new Erro('Foto inválida. Tente outra imagem.');
+  return imagem;
+}
+
+function lerCrop(valor: unknown): string {
+  const c = (valor ?? {}) as Record<string, unknown>;
+  const dentro = (campo: string, min: number, max: number) => {
+    const n = Number(c[campo]);
+    if (!Number.isFinite(n) || n < min || n > max) throw new Erro('Enquadramento inválido.');
+    return Math.round(n * 1000) / 1000;
+  };
+  return JSON.stringify({ x: dentro('x', -1, 1), y: dentro('y', -1, 1), zoom: dentro('zoom', 1, 3), a: dentro('a', 0.2, 5) });
+}
+
+const isbnOuNulo = (dados: Dados): string | null => {
+  const isbn = texto(dados, 'isbn', 'ISBN', { max: 20, obrigatorio: false }).replace(/\D/g, '');
+  if (isbn && isbn.length !== 13) throw new Erro('ISBN: use os 13 números, ou deixe em branco.');
+  return isbn || null;
+};
+
+async function livroDaPessoa(consulta: Consulta, u: Usuario, dados: Dados, travar = false) {
+  const livro = await consulta.uma(`SELECT * FROM user_books WHERE id = ? AND user_id = ? ${travar ? 'FOR UPDATE' : ''}`, [inteiro(dados, 'livro', 'Livro', ID), u.id]);
+  if (!livro) throw new Erro('Livro não encontrado.', 404);
+  return livro;
+}
+
+const semDuplicar = async <T,>(gravacao: Promise<T>): Promise<T> => {
+  try {
+    return await gravacao;
+  } catch (erro) {
+    if ((erro as { code?: string }).code === 'ER_DUP_ENTRY') throw new Erro('Este livro já está na sua biblioteca.');
+    throw erro;
+  }
+};
+
 const ID = { min: 1, max: Number.MAX_SAFE_INTEGER };
 
 export const acoesDoAluno: Record<string, (dados: Dados, u: Usuario) => Promise<unknown>> = {
   async livroAdicionar(dados, u) {
-    const paginas = inteiro(dados, 'paginas', 'Páginas', { min: 1, max: 20_000 });
-    const isbn = texto(dados, 'isbn', 'ISBN', { max: 20, obrigatorio: false }).replace(/\D/g, '');
-    if (isbn && isbn.length !== 13) throw new Erro('ISBN: use os 13 números, ou deixe em branco.');
-    const status = statusNoBanco(opcao(dados, 'status', 'Status', ROTULOS));
-    try {
-      const { id } = await db.gravar(
-        `INSERT INTO user_books (tenant_id, user_id, isbn13, title, author, total_pages, current_page, status, started_at, finished_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, IF(? <> 'na_fila', UTC_TIMESTAMP(), NULL), IF(? = 'concluido', UTC_TIMESTAMP(), NULL))`,
-        [u.tenant, u.id, isbn || null, texto(dados, 'titulo', 'Título', { max: 255 }), texto(dados, 'autor', 'Autor', { obrigatorio: false }) || null, paginas, status === 'concluido' ? paginas : 0, status, status, status],
-      );
-      return { novo: String(id) };
-    } catch (erro) {
-      if ((erro as { code?: string }).code === 'ER_DUP_ENTRY') throw new Erro('Este livro já está na sua biblioteca.');
-      throw erro;
-    }
+    const paginas = inteiro(dados, 'paginas', 'Total de páginas', { min: 1, max: 20_000 });
+    const escolhido = statusNoBanco(opcao(dados, 'status', 'Status', ROTULOS));
+    const atual = escolhido === 'concluido' ? paginas : (inteiroOuNulo(dados, 'pagina', 'Página atual', { max: paginas }) ?? 0);
+    const status = atual === paginas ? 'concluido' : atual > 0 && escolhido === 'na_fila' ? 'em_jornada' : escolhido;
+    const { id } = await semDuplicar(db.gravar(
+      `INSERT INTO user_books (tenant_id, user_id, isbn13, title, author, total_pages, current_page, status, started_at, finished_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, IF(? <> 'na_fila', UTC_TIMESTAMP(), NULL), IF(? = 'concluido', UTC_TIMESTAMP(), NULL))`,
+      [u.tenant, u.id, isbnOuNulo(dados), texto(dados, 'titulo', 'Título', { max: 255 }), texto(dados, 'autor', 'Autor', { obrigatorio: false }) || null, paginas, atual, status, status, status],
+    ));
+    return { novo: String(id) };
+  },
+
+  async livroEditar(dados, u) {
+    const livro = await livroDaPessoa(db, u, dados);
+    const paginas = inteiro(dados, 'paginas', 'Total de páginas', { min: Math.max(1, livro.current_page), max: 20_000 });
+    await semDuplicar(db.gravar('UPDATE user_books SET title = ?, author = ?, isbn13 = ?, total_pages = ? WHERE id = ?', [texto(dados, 'titulo', 'Título', { max: 255 }), texto(dados, 'autor', 'Autor', { obrigatorio: false }) || null, isbnOuNulo(dados), paginas, livro.id]));
+  },
+
+  async livroExcluir(dados, u) {
+    await db.gravar('DELETE FROM user_books WHERE id = ? AND user_id = ?', [inteiro(dados, 'livro', 'Livro', ID), u.id]);
+  },
+
+  async capaSalvar(dados, u) {
+    const livro = await livroDaPessoa(db, u, dados);
+    if (dados.capa === null) await db.gravar('DELETE FROM book_covers WHERE user_book_id = ?', [livro.id]);
+    else await db.gravar('INSERT INTO book_covers (user_id, user_book_id, data) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE data = VALUES(data), updated_at = UTC_TIMESTAMP()', [u.id, livro.id, lerJpeg(dados.capa)]);
   },
 
   async leituraRegistrar(dados, u) {
     const pagina = inteiro(dados, 'pagina', 'Página onde parou', { max: 20_000 });
     const minutos = inteiroOuNulo(dados, 'minutos', 'Minutos', { max: 1440 }) ?? 0;
     await transacao(async (tx) => {
-      const livro = await tx.uma('SELECT * FROM user_books WHERE id = ? AND user_id = ? FOR UPDATE', [inteiro(dados, 'livro', 'Livro', ID), u.id]);
-      if (!livro) throw new Erro('Livro não encontrado.', 404);
+      const livro = await livroDaPessoa(tx, u, dados, true);
       const alvo = Math.min(pagina, livro.total_pages ?? pagina);
       if (alvo === livro.current_page && !minutos) return;
       const fim = livro.total_pages && alvo >= livro.total_pages;
@@ -123,8 +183,7 @@ export const acoesDoAluno: Record<string, (dados: Dados, u: Usuario) => Promise<
   },
 
   async notaAdicionar(dados, u) {
-    const livro = await db.uma('SELECT id, current_page FROM user_books WHERE id = ? AND user_id = ?', [inteiro(dados, 'livro', 'Livro', ID), u.id]);
-    if (!livro) throw new Erro('Livro não encontrado.', 404);
+    const livro = await livroDaPessoa(db, u, dados);
     await db.gravar('INSERT INTO book_notes (tenant_id, user_book_id, user_id, page, body) VALUES (?, ?, ?, ?, ?)', [u.tenant, livro.id, u.id, livro.current_page, texto(dados, 'texto', 'Anotação', { max: 5000 })]);
   },
 
@@ -163,11 +222,22 @@ export const acoesDoAluno: Record<string, (dados: Dados, u: Usuario) => Promise<
   },
 
   async fotoSalvar(dados, u) {
-    if (dados.foto === null) return void (await db.gravar('DELETE FROM user_photos WHERE user_id = ?', [u.id]));
-    const [, base64] = String(dados.foto ?? '').match(/^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/) ?? [];
-    const imagem = Buffer.from(base64 ?? '', 'base64');
-    if (imagem.length < 100 || imagem.length > 250_000 || imagem.readUIntBE(0, 3) !== 0xffd8ff) throw new Erro('Foto inválida. Tente outra imagem.');
+    if (dados.foto === null) {
+      await db.gravar('DELETE FROM user_photos WHERE user_id = ?', [u.id]);
+      await db.gravar('UPDATE users SET avatar_crop = NULL WHERE id = ?', [u.id]);
+      return;
+    }
+    const imagem = lerJpeg(dados.foto);
+    await db.gravar('UPDATE users SET avatar_crop = ? WHERE id = ?', [lerCrop(dados.crop), u.id]);
     await db.gravar("INSERT INTO user_photos (tenant_id, user_id, mime_type, data) VALUES (?, ?, 'image/jpeg', ?) ON DUPLICATE KEY UPDATE data = VALUES(data), updated_at = UTC_TIMESTAMP()", [u.tenant, u.id, imagem]);
+  },
+
+  async fotoEnquadrar(dados, u) {
+    await db.gravar('UPDATE users SET avatar_crop = ? WHERE id = ?', [lerCrop(dados.crop), u.id]);
+  },
+
+  async boasVindasConcluir(_dados, u) {
+    await salvarAjuste(u, 'boasvindas', true);
   },
 
   clubeEntrar: (dados, u) => entrarNoClube(u, texto(dados, 'codigo', 'Código do convite', { max: 40 })),

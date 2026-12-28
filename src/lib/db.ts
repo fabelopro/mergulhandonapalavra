@@ -12,8 +12,11 @@ export type Params = (Valor | Valor[])[];
 export type Linha = Record<string, any>;
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
-/** Mudou o schema? Aumente a versão e trate a migração aditiva em `migrate`. */
-const SCHEMA_VERSION = 1;
+/**
+ * Aumente a cada mudança no schema.sql. O arquivo inteiro roda de novo: tabela
+ * nova entra sozinha; coluna nova em tabela existente exige ALTER em `migrate`.
+ */
+const SCHEMA_VERSION = 2;
 
 let pool: mysql.Pool | null = null;
 let ready: Promise<void> | null = null;

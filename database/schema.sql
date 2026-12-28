@@ -245,6 +245,16 @@ CREATE TABLE IF NOT EXISTS user_books (
   CONSTRAINT chk_user_books_rating CHECK (rating IS NULL OR rating BETWEEN 1 AND 5)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Capa enviada pela pessoa. Fica no banco para sobreviver a novos deploys.
+CREATE TABLE IF NOT EXISTS book_covers (
+  user_id         BIGINT UNSIGNED NOT NULL,
+  user_book_id    BIGINT UNSIGNED NOT NULL,
+  data            MEDIUMBLOB      NOT NULL,
+  updated_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_book_id),
+  CONSTRAINT fk_book_covers_book FOREIGN KEY (user_id, user_book_id) REFERENCES user_books (user_id, id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS book_notes (
   id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   tenant_id       BIGINT UNSIGNED NOT NULL,
