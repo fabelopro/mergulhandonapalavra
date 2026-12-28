@@ -24,7 +24,8 @@ export const TENANT = 1;
 const variavel = (nome: string) => (process.env[nome] ?? '').trim().replace(/^(["'])(.*)\1$/, '$2').trim();
 export const emailDoMaster = () => variavel('MASTER_EMAIL').toLowerCase();
 const COOKIE = 'mergulhando_sessao';
-const DIAS_DE_SESSAO = 30;
+/** Contados do último uso: cada dia de uso renova o prazo. */
+const DIAS_DE_SESSAO = 90;
 
 // ---- Senha ----
 
@@ -69,12 +70,14 @@ export function limitar(chave: string, maximo: number) {
 const hashDoToken = (token: string) => createHash('sha256').update(token).digest('hex');
 const novoToken = () => randomBytes(32).toString('base64url');
 
+const guardarCookie = (cookies: AstroCookies, token: string) => cookies.set(COOKIE, token, { httpOnly: true, secure: import.meta.env.PROD, sameSite: 'lax', path: '/', maxAge: DIAS_DE_SESSAO * 86_400 });
+
 async function abrirSessao(cookies: AstroCookies, usuario: { id: number; tenant_id: number }, agente: string | null) {
   const token = novoToken();
   await db.gravar('DELETE FROM sessions WHERE expires_at < UTC_TIMESTAMP()');
   await db.gravar('INSERT INTO sessions (tenant_id, user_id, token_hash, expires_at, user_agent) VALUES (?, ?, ?, UTC_TIMESTAMP() + INTERVAL ? DAY, ?)', [usuario.tenant_id, usuario.id, hashDoToken(token), DIAS_DE_SESSAO, agente?.slice(0, 255) ?? null]);
   await db.gravar('UPDATE users SET last_login_at = UTC_TIMESTAMP(), last_seen_at = UTC_TIMESTAMP() WHERE id = ?', [usuario.id]);
-  cookies.set(COOKIE, token, { httpOnly: true, secure: import.meta.env.PROD, sameSite: 'lax', path: '/', maxAge: DIAS_DE_SESSAO * 86_400 });
+  guardarCookie(cookies, token);
 }
 
 export const encerrarSessoes = (consulta: Consulta, usuario: number) => consulta.gravar('DELETE FROM sessions WHERE user_id = ?', [usuario]);
@@ -83,12 +86,17 @@ export async function usuarioAtual(cookies: AstroCookies): Promise<Usuario | nul
   const token = cookies.get(COOKIE)?.value;
   if (!token) return null;
   const linha = await db.uma(
-    `SELECT u.id, u.tenant_id, u.name, u.email, u.role, u.church_id, u.last_seen_at IS NULL OR u.last_seen_at < UTC_TIMESTAMP() - INTERVAL 5 MINUTE AS atrasado
+    `SELECT u.id, u.tenant_id, u.name, u.email, u.role, u.church_id, u.last_seen_at IS NULL OR u.last_seen_at < UTC_TIMESTAMP() - INTERVAL 5 MINUTE AS atrasado,
+       s.id AS sessao, s.expires_at < UTC_TIMESTAMP() + INTERVAL ? DAY AS renovar
      FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ? AND s.expires_at > UTC_TIMESTAMP() AND u.is_active = 1 AND u.deleted_at IS NULL`,
-    [hashDoToken(token)],
+    [DIAS_DE_SESSAO - 1, hashDoToken(token)],
   );
   if (!linha) return null;
+  if (linha.renovar) {
+    await db.gravar('UPDATE sessions SET expires_at = UTC_TIMESTAMP() + INTERVAL ? DAY, last_seen_at = UTC_TIMESTAMP() WHERE id = ?', [DIAS_DE_SESSAO, linha.sessao]);
+    guardarCookie(cookies, token);
+  }
   if (linha.atrasado) await db.gravar('UPDATE users SET last_seen_at = UTC_TIMESTAMP() WHERE id = ?', [linha.id]);
   const regiao = linha.role === 'master' ? null : linha.role === 'moderador' ? (await db.linhas('SELECT church_id FROM moderator_churches WHERE user_id = ?', [linha.id])).map((r) => r.church_id as number) : [];
   return { id: linha.id, tenant: linha.tenant_id, nome: linha.name, email: linha.email, papel: linha.role, igreja: linha.church_id, regiao };
