@@ -164,7 +164,7 @@ export default function AppShell({ modo, convite, indicacao, correio = false }: 
   };
 
   return (
-    <div className={`app-wrap${view.kind === 'tab' && tab !== 'biblia' ? ' amplo' : ''}`}>
+    <div className={`app-wrap${['find-book', 'add-book', 'edit-book', 'messages'].includes(view.kind) ? '' : ' amplo'}`}>
       {demo && <p className="demo-tag">Demonstração: os dados ficam só neste aparelho.</p>}
       {view.kind === 'tab' && view.tab === 'inicio' && (
         <Home
@@ -185,7 +185,7 @@ export default function AppShell({ modo, convite, indicacao, correio = false }: 
       )}
       {view.kind === 'tab' && view.tab === 'biblia' && <Biblia state={state} agir={agir} destino={view.destino} />}
       {view.kind === 'tab' && view.tab === 'biblioteca' && (
-        <Library state={state} onBook={(id) => setView({ kind: 'book', id })} onAdd={() => setView({ kind: 'find-book' })} onScan={() => setView({ kind: 'find-book', camera: true })} onSessions={() => setView({ kind: 'sessions' })} />
+        <Library state={state} agir={agir} onBook={(id) => setView({ kind: 'book', id })} onAdd={() => setView({ kind: 'find-book' })} onScan={() => setView({ kind: 'find-book', camera: true })} onSessions={() => setView({ kind: 'sessions' })} />
       )}
       {view.kind === 'tab' && view.tab === 'clube' && <ClubTab state={state} agir={agir} onClub={(id) => setView({ kind: 'club', id })} />}
       {view.kind === 'tab' && view.tab === 'eventos' && <EventosTab state={state} agir={agir} abrir={view.evento} onCourse={(id) => setView({ kind: 'course', id })} />}
@@ -225,6 +225,7 @@ export default function AppShell({ modo, convite, indicacao, correio = false }: 
       {aviso && <p className="toast" role="alert">{aviso}</p>}
 
       <nav className="tabbar" aria-label="Navegação principal">
+        <button className="barra-marca" onClick={() => go('inicio')}><img src="/marca/icone.svg" alt="" width={30} height={30} />Mergulhando</button>
         <div className="tabbar-inner">
           {TABS.map((t) => (
             <button
@@ -239,6 +240,10 @@ export default function AppShell({ modo, convite, indicacao, correio = false }: 
               {t.label}
             </button>
           ))}
+        </div>
+        <div className="barra-conta">
+          <button className="barra-pontos" onClick={missoes}>{state.points.toLocaleString('pt-BR')} pts</button>
+          <button className="barra-perfil" onClick={() => { setView({ kind: 'profile' }); window.scrollTo(0, 0); }} aria-label="Meu perfil"><Helmet {...state.user} size={44} /></button>
         </div>
       </nav>
 
@@ -369,12 +374,16 @@ function CourseDetail({ course, agir, onBack }: { course?: Course; agir: Agir; o
   return (
     <>
       <button className="btn-subtle" onClick={onBack}><Icone nome="volta" tamanho={18} /> Eventos</button>
+      <div className="duas">
+        <div>
       {course.cover && <img className="evento-capa" src={course.cover} alt="" />}
       <h1 className="screen" style={{ margin: '8px 0 6px' }}>{course.title}</h1>
       <p className="muted" style={{ margin: '0 0 14px' }}>{course.detail} <span className="mark">{vagas(course)}</span></p>
       {course.description && <p className="texto">{course.description}</p>}
       {!course.enrolled && <button className="btn" style={{ width: '100%' }} onClick={() => agir('cursoInscrever', { curso: course.id })}>Quero participar</button>}
-      {course.enrolled && <h2 className="block">Aulas</h2>}
+        </div>
+        <div>
+      {course.enrolled ? <h2 className="block">Aulas</h2> : course.lessons.length === 0 && <p className="muted so-pc">As aulas aparecem aqui depois da inscrição.</p>}
       {course.enrolled && course.lessons.length === 0 && <section className="card empty"><p style={{ margin: 0 }}>As aulas chegam em breve.</p></section>}
       {course.lessons.map((l) => (
         <details className="card aula" key={l.id}>
@@ -384,6 +393,8 @@ function CourseDetail({ course, agir, onBack }: { course?: Course; agir: Agir; o
           <button className="btn-ghost" onClick={() => agir('aulaConcluir', { aula: l.id, feita: !l.done })}>{l.done ? 'Marcar como não feita' : 'Concluir aula'}</button>
         </details>
       ))}
+        </div>
+      </div>
     </>
   );
 }

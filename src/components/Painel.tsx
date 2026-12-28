@@ -8,6 +8,7 @@ import { reduzirImagem } from '../lib/imagem';
 import { Helmet, Icone } from './brand';
 import { Rosca } from './Rosca';
 import { TrocarVista, useVista, type Vista } from './Vista';
+import { TIPOS_DE_CLUBE, capaDoTipo } from '../lib/clubes';
 import { SUGESTOES_DE_CLUBE } from '../lib/sugestoes';
 
 type Papel = 'master' | 'moderador';
@@ -481,7 +482,7 @@ function Clubes(comum: Comum) {
 
 function Clube({ id, sugestao, base, master, avisar, trocar, aoMudar }: Comum & { id: number | 'novo'; sugestao?: object; trocar: (id: number | null) => void; aoMudar: () => void }) {
   const novo = id === 'novo';
-  const [c, setC] = useState<any>(novo ? { ...sugestao, status: 'open', aberto: true, membros: [], encontros: [] } : null);
+  const [c, setC] = useState<any>(novo ? { ...sugestao, tipo: (sugestao as { id?: string } | undefined)?.id ?? null, capa: null, status: 'open', aberto: true, membros: [], encontros: [] } : null);
   const [erro, setErro] = useState('');
   const abrir = () => painel('clube', { id }).then(setC, (e) => setErro(e.message));
   useEffect(() => { if (!novo) void abrir(); }, []);
@@ -499,7 +500,10 @@ function Clube({ id, sugestao, base, master, avisar, trocar, aoMudar }: Comum & 
           {!novo && <ConversaDoClube clube={id} />}
           {c.membros.length > 0 && <section className="resumo-pessoa"><h3>Membros</h3><ul>{c.membros.map((m: any) => <li key={m.id}>{m.nome}<button className="btn-subtle perigo" onClick={() => confirm(`Remover ${m.nome} da turma?`) && agir('clubeRemoverMembro', { pessoa: m.id })}>Remover</button></li>)}</ul></section>}
           <h3>{novo ? '' : 'Dados do clube'}</h3>
-          <Formulario botao={novo ? 'Criar clube' : 'Salvar clube'} enviar={async (d) => { const r = await painel('clubeSalvar', { ...d, aberto: d.aberto === 'on', id: novo ? null : id }); aoMudar(); avisar('Salvo.'); if (novo) trocar(r.id); else await abrir(); }}>
+          <Formulario botao={novo ? 'Criar clube' : 'Salvar clube'} enviar={async (d) => { const r = await painel('clubeSalvar', { ...d, aberto: d.aberto === 'on', capa: c.capa ?? null, id: novo ? null : id }); aoMudar(); avisar('Salvo.'); if (novo) trocar(r.id); else await abrir(); }}>
+            <fieldset className="tipos-clube"><legend>Tipo do clube</legend>
+              {Object.entries(TIPOS_DE_CLUBE).map(([tipo, rotulo]) => <label key={tipo}><input type="radio" name="tipo" value={tipo} defaultChecked={c.tipo === tipo} required /><img src={capaDoTipo(tipo)} alt="" /><span>{rotulo}</span></label>)}
+            </fieldset>
             <Campo rotulo="Nome" name="nome" defaultValue={c.nome} required maxLength={160} />
             <div className="lado"><Campo rotulo="Livro" name="livro" defaultValue={c.livro} maxLength={255} /><Campo rotulo="Autor" name="autor" defaultValue={c.autor} maxLength={180} /></div>
             <label className="field"><span>Descrição</span><textarea name="descricao" rows={3} defaultValue={c.descricao} /></label>
@@ -510,6 +514,7 @@ function Clube({ id, sugestao, base, master, avisar, trocar, aoMudar }: Comum & 
               <Escolha rotulo="Formato" name="formato" defaultValue={c.formato ?? ''} opcoes={FORMATOS} />
               <Campo rotulo="Vagas" name="vagas" type="number" min={1} defaultValue={c.vagas ?? ''} placeholder="Sem limite" />
             </div>
+            <CampoImagem rotulo="Capa própria (opcional)" dica="Sem ela, o app usa a ilustração do tipo. Deitada, de preferência 1200 × 800." valor={c.capa} mudar={(capa) => setC({ ...c, capa })} />
             <Escolha rotulo="Situação" name="status" defaultValue={c.status} opcoes={[['open', 'Aberto'], ['closed', 'Encerrado para novos'], ['archived', 'Arquivado']]} />
             <label className="check"><input type="checkbox" name="aberto" defaultChecked={c.aberto} /><span>Mostrar no app para os alunos da igreja, que entram sem convite.</span></label>
           </Formulario>

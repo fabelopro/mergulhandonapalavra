@@ -159,11 +159,15 @@ export function Profile({ state, demo, agir, onBack, onLogout }: { state: AppSta
   return (
     <>
       <header className="topo"><h1 className="screen">Meu perfil</h1><button className="icone" onClick={onBack} aria-label="Fechar"><Icone nome="fecha" /></button></header>
+      <div className="duas">
+        <div>
       <FotoNoEscafandro user={state.user} agir={agir} level={nivelDe(state.points).n} />
       {!demo && state.user.role !== 'aluno' && <Indicar agir={agir} />}
       {!demo && <Objetivos state={state} agir={agir} />}
       <Numeros state={state} />
       {!demo && state.user.role !== 'aluno' && <Rede master={state.user.role === 'master'} />}
+        </div>
+        <div>
       <form onSubmit={async (e) => { e.preventDefault(); setSalvo(Boolean(await agir('perfilSalvar', { nome: String(new FormData(e.currentTarget).get('nome')).trim() }))); }} onChange={() => setSalvo(false)}>
         <label className="field"><span>Nome</span><input name="nome" autoComplete="name" defaultValue={state.user.name} required maxLength={120} /></label>
         {state.user.email && <label className="field"><span>E-mail</span><input value={state.user.email} readOnly /></label>}
@@ -183,6 +187,8 @@ export function Profile({ state, demo, agir, onBack, onLogout }: { state: AppSta
       {state.user.role !== 'aluno' && <a className="btn largo" href="/painel">Abrir o painel</a>}
       <button className="btn-ghost largo" onClick={onLogout}>Sair</button>
       <p className="privacidade"><a href="/privacidade">Privacidade</a></p>
+        </div>
+      </div>
     </>
   );
 }

@@ -417,6 +417,7 @@ CREATE TABLE IF NOT EXISTS clubs (
   church_id       BIGINT UNSIGNED NULL COMMENT 'NULL = todas as igrejas',
   name            VARCHAR(160)    NOT NULL,
   description     TEXT            NULL,
+  category        ENUM('celula','negocios','estudo','ministerio') NULL COMMENT 'Define a ilustração da capa',
   book_title      VARCHAR(255)    NULL,
   book_author     VARCHAR(180)    NULL,
   cover_url       VARCHAR(500)    NULL,

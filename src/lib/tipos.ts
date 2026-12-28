@@ -14,7 +14,7 @@ export interface Book {
 /** Livro achado nas bases públicas. */
 export interface FoundBook { isbn: string; title: string; author: string; pages: number | null; cover: string | null }
 export interface Club {
-  id: string; name: string; book: string; cadence: string; occupied: number; capacity: number | null; members: Diver[]; next: Meeting | null;
+  id: string; name: string; cover: string; book: string; cadence: string; occupied: number; capacity: number | null; members: Diver[]; next: Meeting | null;
   /** Missões da turma nesta semana e a meta coletiva. Nunca mostra quem fez ou deixou de fazer. */
   week: { done: number; target: number } | null;
 }
@@ -34,7 +34,7 @@ export interface VerseMark extends VerseRef { color: string | null; note: string
 export interface VerseHit extends VerseRef { text: string }
 export interface StrongEntry { id: string; lemma: string; translit: string; gloss: string; count: number; portuguese: string[] }
 /** Clube que a pessoa ainda pode entrar sem convite. Sem nomes nem fotos de quem está nele. */
-export interface OpenClub { id: string; name: string; description: string; book: string; cadence: string; occupied: number; capacity: number | null }
+export interface OpenClub { id: string; name: string; cover: string; description: string; book: string; cadence: string; occupied: number; capacity: number | null }
 export interface Lesson { id: string; title: string; body: string; video: string; done: boolean }
 export interface Course {
   id: string; title: string; description: string; detail: string; occupied: number; capacity: number | null;

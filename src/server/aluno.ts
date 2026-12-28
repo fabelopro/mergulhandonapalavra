@@ -5,6 +5,7 @@ import type { AppState, BookStatus, Crop, VerseMark } from '../lib/tipos';
 import { BOOKS } from '../lib/bible-books';
 import { lerIsbn } from '../lib/isbn';
 import { versoDoDia } from '../lib/versiculos';
+import { capaDoTipo } from '../lib/clubes';
 import { acoesDoClube, encontro, lerJson, urlDaFoto } from './clube';
 import { conferirConquistas, creditar } from './conquistas';
 import { lerJpeg } from './imagens';
@@ -103,7 +104,7 @@ export async function estadoDoAluno(u: Usuario): Promise<AppState> {
     clubs: clubes.map((c) => {
       const turma = membros.filter((m) => m.club_id === c.id).map((m) => ({ name: m.name as string, photo: urlDaFoto(m.id, m.foto), crop: lerJson(m.avatar_crop) as Crop | null }));
       const proximo = encontros.find((e) => e.club_id === c.id);
-      return { id: String(c.id), name: c.name, book: c.book_title ?? '', cadence: encontroDoClube(c), occupied: turma.length, capacity: c.capacity, members: turma, next: proximo ? encontro(proximo) : null, week: turma.length >= TURMA_MINIMA ? { done: Number(semanas.find((x) => x.club_id === c.id)?.feitas ?? 0), target: turma.length * META_DA_TURMA } : null };
+      return { id: String(c.id), name: c.name, cover: c.cover_url ?? capaDoTipo(c.category), book: c.book_title ?? '', cadence: encontroDoClube(c), occupied: turma.length, capacity: c.capacity, members: turma, next: proximo ? encontro(proximo) : null, week: turma.length >= TURMA_MINIMA ? { done: Number(semanas.find((x) => x.club_id === c.id)?.feitas ?? 0), target: turma.length * META_DA_TURMA } : null };
     }),
     banners: banners.map((b) => ({ id: String(b.id), title: b.title, image: b.image_url, target: b.target_kind, ref: b.target_ref ?? '' })),
     store: loja?.v ?? null,
@@ -117,7 +118,7 @@ export async function estadoDoAluno(u: Usuario): Promise<AppState> {
     yearGoal: ajuste('metaAno') ?? null,
     reminder: (ajuste('lembrete') as { hora?: string } | null)?.hora ?? null,
     mail: { on: correioLigado(), verified: Boolean(conta!.email_verified_at) },
-    openClubs: abertos.map((c) => ({ id: String(c.id), name: c.name, description: c.description ?? '', book: c.book_title ?? '', cadence: encontroDoClube(c), occupied: c.ocupadas, capacity: c.capacity })),
+    openClubs: abertos.map((c) => ({ id: String(c.id), name: c.name, cover: c.cover_url ?? capaDoTipo(c.category), description: c.description ?? '', book: c.book_title ?? '', cadence: encontroDoClube(c), occupied: c.ocupadas, capacity: c.capacity })),
     courses: cursos.map((c) => ({
       id: String(c.id), title: c.title, description: c.description ?? '', occupied: c.ocupadas, capacity: c.capacity, enrolled: Boolean(c.inscrito), cover: c.cover_url, start: c.starts_at?.slice(0, 10) ?? null,
       detail: [c.starts_at ? `Começa em ${c.starts_at.slice(8, 10)}/${c.starts_at.slice(5, 7)}` : null, c.format ? FORMATOS[c.format] : null].filter(Boolean).join(' · '),

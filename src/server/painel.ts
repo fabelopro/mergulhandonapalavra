@@ -3,6 +3,7 @@ import { db, transacao, type Consulta, type Linha, type Params } from '../lib/db
 import { hojeIso, localParaUtc, somarDias, utcParaLocal } from '../lib/datas';
 import { criarLinkDeAcesso, emailDoMaster, encerrarSessoes, type Usuario } from './conta';
 import { TIPOS_COM_DATA } from '../lib/eventos';
+import { TIPOS_DE_CLUBE } from '../lib/clubes';
 import { apagarImagem, guardarImagem } from './imagens';
 import { dataOuNulo, email, Erro, inteiro, inteiroOuNulo, opcao, texto, type Dados } from './http';
 
@@ -289,7 +290,7 @@ export const acoesDoPainel: Record<string, (dados: Dados, u: Usuario) => Promise
   async clubes(_dados, u) {
     const regiao = daRegiao(u, 'c.church_id');
     const linhas = await db.linhas(
-      `SELECT c.id, c.name AS nome, c.book_title AS livro, c.capacity AS vagas, c.status, c.church_id AS igreja, i.name AS igrejaNome, i.city AS cidade,
+      `SELECT c.id, c.category AS tipo, c.cover_url AS capa, c.name AS nome, c.book_title AS livro, c.capacity AS vagas, c.status, c.church_id AS igreja, i.name AS igrejaNome, i.city AS cidade,
          (SELECT COUNT(*) FROM club_members m WHERE m.club_id = c.id AND m.status = 'active') AS membros
        FROM clubs c LEFT JOIN churches i ON i.id = c.church_id WHERE c.tenant_id = ? AND ${regiao.sql} ORDER BY FIELD(c.status, 'open', 'closed', 'archived'), c.name`,
       [u.tenant, ...regiao.params],
@@ -301,16 +302,17 @@ export const acoesDoPainel: Record<string, (dados: Dados, u: Usuario) => Promise
     const c = await itemEditavel(u, 'clubs', id(dados));
     const membros = await db.linhas("SELECT p.id, p.name AS nome FROM club_members m JOIN users p ON p.id = m.user_id WHERE m.club_id = ? AND m.status = 'active' ORDER BY p.name", [c.id]);
     const encontros = await db.linhas('SELECT * FROM club_meetings WHERE club_id = ? AND starts_at > UTC_TIMESTAMP() - INTERVAL 30 DAY ORDER BY starts_at', [c.id]);
-    return { id: c.id, nome: c.name, descricao: c.description ?? '', livro: c.book_title ?? '', autor: c.book_author ?? '', cadencia: c.cadence ?? '', dia: c.weekday, formato: c.format ?? '', vagas: c.capacity, igreja: c.church_id, status: c.status, aberto: !c.is_private, codigo: c.invite_code, membros, encontros: encontros.map((e) => ({ id: e.id, titulo: e.title, inicio: utcParaLocal(e.starts_at), local: e.location ?? '', link: e.meeting_url ?? '', notas: e.notes ?? '' })) };
+    return { id: c.id, tipo: c.category, capa: c.cover_url, nome: c.name, descricao: c.description ?? '', livro: c.book_title ?? '', autor: c.book_author ?? '', cadencia: c.cadence ?? '', dia: c.weekday, formato: c.format ?? '', vagas: c.capacity, igreja: c.church_id, status: c.status, aberto: !c.is_private, codigo: c.invite_code, membros, encontros: encontros.map((e) => ({ id: e.id, titulo: e.title, inicio: utcParaLocal(e.starts_at), local: e.location ?? '', link: e.meeting_url ?? '', notas: e.notes ?? '' })) };
   },
 
   async clubeSalvar(dados, u) {
     const novo = dados.id == null;
-    if (!novo) await itemEditavel(u, 'clubs', id(dados));
+    const atual = novo ? null : await itemEditavel(u, 'clubs', id(dados));
     const igreja = await igrejaPermitida(u, inteiroOuNulo(dados, 'igreja', 'Igreja', ID));
-    const valores: Params = [igreja, texto(dados, 'nome', 'Nome', { max: 160 }), texto(dados, 'descricao', 'Descrição', { max: 5000, obrigatorio: false }) || null, texto(dados, 'livro', 'Livro', { max: 255, obrigatorio: false }) || null, texto(dados, 'autor', 'Autor', { obrigatorio: false }) || null, dados.cadencia ? opcao(dados, 'cadencia', 'Frequência', ['semanal', 'quinzenal', 'mensal']) : null, inteiroOuNulo(dados, 'dia', 'Dia', { max: 6 }), dados.formato ? opcao(dados, 'formato', 'Formato', ['online', 'presencial', 'hibrido']) : null, inteiroOuNulo(dados, 'vagas', 'Vagas', { min: 1, max: 100_000 }), opcao(dados, 'status', 'Situação', ['open', 'closed', 'archived']), dados.aberto === true ? 0 : 1];
-    if (novo) return { id: (await db.gravar('INSERT INTO clubs (church_id, name, description, book_title, book_author, cadence, weekday, format, capacity, status, is_private, tenant_id, owner_id, invite_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [...valores, u.tenant, u.id, novoCodigo()])).id };
-    await db.gravar('UPDATE clubs SET church_id = ?, name = ?, description = ?, book_title = ?, book_author = ?, cadence = ?, weekday = ?, format = ?, capacity = ?, status = ?, is_private = ? WHERE id = ?', [...valores, id(dados)]);
+    const valores: Params = [igreja, texto(dados, 'nome', 'Nome', { max: 160 }), texto(dados, 'descricao', 'Descrição', { max: 5000, obrigatorio: false }) || null, texto(dados, 'livro', 'Livro', { max: 255, obrigatorio: false }) || null, texto(dados, 'autor', 'Autor', { obrigatorio: false }) || null, dados.cadencia ? opcao(dados, 'cadencia', 'Frequência', ['semanal', 'quinzenal', 'mensal']) : null, inteiroOuNulo(dados, 'dia', 'Dia', { max: 6 }), dados.formato ? opcao(dados, 'formato', 'Formato', ['online', 'presencial', 'hibrido']) : null, inteiroOuNulo(dados, 'vagas', 'Vagas', { min: 1, max: 100_000 }), opcao(dados, 'status', 'Situação', ['open', 'closed', 'archived']), dados.aberto === true ? 0 : 1, dados.tipo ? opcao(dados, 'tipo', 'Tipo', Object.keys(TIPOS_DE_CLUBE)) : (atual?.category ?? null)];
+    valores.push(await guardarImagem(u, dados.capa, atual?.cover_url ?? null));
+    if (novo) return { id: (await db.gravar('INSERT INTO clubs (church_id, name, description, book_title, book_author, cadence, weekday, format, capacity, status, is_private, category, cover_url, tenant_id, owner_id, invite_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [...valores, u.tenant, u.id, novoCodigo()])).id };
+    await db.gravar('UPDATE clubs SET church_id = ?, name = ?, description = ?, book_title = ?, book_author = ?, cadence = ?, weekday = ?, format = ?, capacity = ?, status = ?, is_private = ?, category = ?, cover_url = ? WHERE id = ?', [...valores, id(dados)]);
     return { id: id(dados) };
   },
 

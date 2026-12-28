@@ -3,22 +3,25 @@ import type { AppState, Club, ClubRoom, Meeting, OpenClub, Speech } from '../lib
 import { baixarAgenda } from '../lib/agenda';
 import { SUGESTOES_DE_CLUBE } from '../lib/sugestoes';
 import { PONTOS } from '../lib/pontos';
-import { BookCover, Helmet, Icone, Mestre } from './brand';
+import { capaDoTipo } from '../lib/clubes';
+import { Helmet, Icone, Mestre } from './brand';
 import { Data, periodo, vagas } from './Eventos';
 import type { Agir } from './Livros';
+import { Setas } from './Setas';
 import { TrocarVista, useVista, type Vista } from './Vista';
 
-/** Cartões do clube da pessoa: a turma em formação é a capa. */
+/** Cartões do clube da pessoa: a capa do tipo e a turma em formação. */
 export function MeusClubes({ clubes, vista, onAbrir }: { clubes: Club[]; vista: Vista; onAbrir: (id: string) => void }) {
   return (
     <div className={`itens ${vista}`}>
       {clubes.map((c) => (
         <button key={c.id} className="item clube" onClick={() => onAbrir(c.id)}>
-          <span className="item-capa mar"><span className="fila">{c.members.slice(0, vista === 'grade' ? 5 : 3).map((m, i) => <Helmet key={i} {...m} size={vista === 'grade' ? 52 : 40} />)}{c.occupied > (vista === 'grade' ? 5 : 3) && <b>+{c.occupied - (vista === 'grade' ? 5 : 3)}</b>}</span></span>
+          <img className="clube-capa" src={c.cover} alt="" />
           <span className="item-texto">
             <strong>{c.name}</strong>
             <small>{[c.book, c.cadence].filter(Boolean).join(' · ')}</small>
             {c.next && <small className="proximo"><Icone nome="calendario" tamanho={16} /> {periodo(c.next.start, null)}</small>}
+            {vista === 'grade' && <span className="fila">{c.members.slice(0, 5).map((m, i) => <Helmet key={i} {...m} size={42} />)}{c.occupied > 5 && <b>+{c.occupied - 5}</b>}</span>}
           </span>
         </button>
       ))}
@@ -32,6 +35,7 @@ function ClubesEmLista({ clubes, onEntrar }: { clubes: OpenClub[]; onEntrar: (id
     <div className="abertos lista">
       {clubes.map((c) => (
         <article key={c.id}>
+          <img className="clube-capa" src={c.cover} alt="" loading="lazy" />
           <h3>{c.name}</h3>
           {c.book && <p className="lendo-agora">Lendo {c.book}</p>}
           <footer>
@@ -59,15 +63,19 @@ function Carrossel({ meus, abertos, agir, onAbrir }: { meus: Club[]; abertos: Op
     if (t && alvo) t.scrollLeft = alvo.offsetLeft - (t.clientWidth - alvo.offsetWidth) / 2;
   }, [centro, todos.length]);
   return (
+    <div className="com-setas">
+    <Setas trilho={trilho} itens={fila.length} />
     <div ref={trilho} className="clubes-carrossel" tabIndex={todos.length > 1 ? 0 : undefined} role="group" aria-label="Clubes de leitura">
       {fila.map((c) => (
         <article key={c.id}>
-          <span className="clube-livro"><BookCover title={c.book || c.name} author="" large /></span>
+          <img className="clube-capa" src={c.cover} alt="" />
           <h3>{c.name}</h3>
+          {c.book && <p className="lendo-agora">Lendo {c.book}</p>}
           <p>{[c.proximo || c.cadence, c.occupied > 1 ? `${c.occupied} pessoas` : ''].filter(Boolean).join(' · ') || 'Turma nova'}</p>
           {c.meu ? <button className="btn-ghost" onClick={() => onAbrir(c.id)}>Abrir</button> : <button className="btn" disabled={Boolean(indo)} onClick={async () => { setIndo(c.id); if (await agir('clubeParticipar', { clube: c.id })) onAbrir(c.id); setIndo(''); }}>Participar</button>}
         </article>
       ))}
+    </div>
     </div>
   );
 }
@@ -86,6 +94,7 @@ function ClubesSugeridos() {
       <div className="abertos">
         {SUGESTOES_DE_CLUBE.map((c) => (
           <article key={c.id}>
+            <img className="clube-capa" src={capaDoTipo(c.id)} alt="" loading="lazy" />
             <h3>{c.nome}</h3>
             <p className="lendo-agora">{c.livro ? `Lendo ${c.livro}` : c.descricao}</p>
             <footer><small>{c.resumo}</small><a className="btn-ghost" href={`/painel?clube=${c.id}`}>Criar clube</a></footer>
@@ -181,7 +190,10 @@ export function SalaDoClube({ id, state, agir, onBack }: { id: string; state: Ap
   return (
     <>
       <header className="topo barra"><button className="icone" onClick={onBack} aria-label="Voltar para o Clube"><Icone nome="volta" /></button><span className="icone" /></header>
+      <div className="duas">
+        <div>
       <section className="formatura">
+        <img className="clube-capa" src={clube.cover} alt="" />
         <h1>{clube.name}</h1>
         <p>{[clube.book, clube.cadence].filter(Boolean).join(' · ')}</p>
         <div className="formacao">{clube.members.slice(0, 14).map((m, i) => <Helmet key={i} {...m} size={56} />)}{clube.members.length > 14 && <span className="num">+{clube.members.length - 14}</span>}</div>
@@ -196,6 +208,8 @@ export function SalaDoClube({ id, state, agir, onBack }: { id: string; state: Ap
         </section>
       )}
       {sala && sala.meetings.length > 0 && <section className="turmas"><h2>{sala.meetings.length === 1 ? 'Próximo encontro' : 'Próximos encontros'}</h2>{sala.meetings.slice(0, 4).map((e) => <Encontro key={e.id} e={e} clube={clube.name} />)}</section>}
+        </div>
+        <div>
       <section className="turmas conversa">
         <h2>Conversa</h2>
         <form onSubmit={async (e) => { e.preventDefault(); if (texto.trim() && (await fazer('postCriar', { clube: id, texto }))) setTexto(''); }}>
@@ -218,6 +232,8 @@ export function SalaDoClube({ id, state, agir, onBack }: { id: string; state: Ap
         ))}
       </section>
       <button className="btn-subtle sair-clube" onClick={async () => { if (confirm(`Sair de ${clube.name}?`) && (await agir('clubeSair', { clube: id }))) onBack(); }}>Sair do clube</button>
+        </div>
+      </div>
     </>
   );
 }

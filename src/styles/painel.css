@@ -132,3 +132,13 @@ a.btn-ghost { display: inline-flex; align-items: center; justify-content: center
 .banners-lista span { display: block; padding: 14px 16px; }
 .banners-lista small { display: block; margin-top: 3px; color: var(--muted); font-weight: 400; font-size: 14px; }
 .lojinha { max-width: 520px; }
+
+.tipos-clube { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0 0 18px; padding: 0; border: 0; }
+.tipos-clube legend { margin-bottom: 8px; padding: 0; font-size: 14px; font-weight: 700; }
+.tipos-clube label { position: relative; display: block; border: 2px solid var(--border); border-radius: 14px; overflow: hidden; cursor: pointer; }
+.tipos-clube label:has(:checked) { border-color: var(--action); }
+.tipos-clube label:has(:focus-visible) { outline: 3px solid var(--water); outline-offset: 2px; }
+.tipos-clube input { position: absolute; opacity: 0; inset: 0; }
+.tipos-clube img { display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: cover; }
+.tipos-clube span { display: block; padding: 9px 10px; font-size: 14px; font-weight: 600; }
+@media (max-width: 560px) { .tipos-clube { grid-template-columns: 1fr 1fr; } }

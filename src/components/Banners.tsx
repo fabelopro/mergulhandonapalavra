@@ -3,6 +3,7 @@ import { agenda, FORMATOS_DE_EVENTO, type ItemDaAgenda } from '../lib/eventos';
 import type { AppState } from '../lib/tipos';
 import { Data, periodo } from './Eventos';
 import { Mestre } from './brand';
+import { Setas } from './Setas';
 
 export type Abrir = (tipo: 'evento' | 'curso', id: string) => void;
 
@@ -42,6 +43,7 @@ export function Banners({ state, abrir }: { state: AppState; abrir: Abrir }) {
   if (!slides.length) return null;
   return (
     <section className="banners" aria-label="Destaques" onPointerDown={() => setParado(true)} onFocus={() => setParado(true)} onMouseEnter={() => setParado(true)}>
+      <Setas trilho={trilho} itens={slides.length} />
       <div ref={trilho} className="banners-trilho" onScroll={(e) => setAtual(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}>{slides}</div>
       {slides.length > 1 && <div className="banners-pontos">{slides.map((_, i) => <button key={i} aria-label={`Destaque ${i + 1} de ${slides.length}`} aria-current={i === atual || undefined} onClick={() => ir(i)}><i /></button>)}</div>}
     </section>

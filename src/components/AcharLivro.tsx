@@ -2,14 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import type { AppState, FoundBook } from '../lib/tipos';
 import { lerIsbn, pareceIsbn } from '../lib/isbn';
 import { criarLeitor, lerDaFoto } from '../lib/leitor';
-import { reduzirImagem } from '../lib/imagem';
 import { BookCover, Icone } from './brand';
+import { enderecoDaCapa, trazerCapa } from './CapaDoLivro';
 import { TrocarVista, useVista } from './Vista';
 
 /** Livro escolhido, com a capa já no formato que o app guarda. */
 export type Escolhido = Omit<FoundBook, 'cover'> & { cover: string | null };
-
-const enderecoDaCapa = (url: string) => `/api/livros?capa=${encodeURIComponent(url)}`;
 
 async function procurar(q: string): Promise<FoundBook[]> {
   const r = await fetch(`/api/livros?q=${encodeURIComponent(q)}`).catch(() => null);
@@ -17,17 +15,6 @@ async function procurar(q: string): Promise<FoundBook[]> {
   const corpo = await r.json().catch(() => null);
   if (!r.ok) throw new Error(corpo?.erro ?? 'A busca não respondeu. Tente de novo.');
   return corpo.livros;
-}
-
-async function trazerCapa(url: string | null): Promise<string | null> {
-  if (!url) return null;
-  try {
-    const r = await fetch(enderecoDaCapa(url));
-    if (!r.ok) return null;
-    return (await reduzirImagem(new File([await r.blob()], 'capa'), 1000))?.dados ?? null;
-  } catch {
-    return null;
-  }
 }
 
 /** Adicionar livro: ler o código de barras, ou procurar por título, autor ou ISBN. */

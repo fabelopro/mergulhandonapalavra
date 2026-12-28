@@ -4,6 +4,7 @@ import { formatarDia, hojeIso } from '../lib/datas';
 import type { Escolhido } from './AcharLivro';
 import { reduzirImagem } from '../lib/imagem';
 import { BookCover, Icone } from './brand';
+import { CapasAchadas, naoProcurarCapa, useCapasQueFaltam } from './CapaDoLivro';
 import { Calendario } from './Calendario';
 import { TrocarVista, useVista } from './Vista';
 
@@ -35,7 +36,8 @@ const ORDENS = {
 
 // ---- Biblioteca ----
 
-export function Library({ state, onBook, onAdd, onScan, onSessions }: { state: AppState; onBook: (id: string) => void; onAdd: () => void; onScan: () => void; onSessions: () => void }) {
+export function Library({ state, agir, onBook, onAdd, onScan, onSessions }: { state: AppState; agir: Agir; onBook: (id: string) => void; onAdd: () => void; onScan: () => void; onSessions: () => void }) {
+  useCapasQueFaltam(state, agir);
   const [filtro, setFiltro] = useState<BookStatus | 'Todos'>('Todos');
   const [busca, setBusca] = useState('');
   const [ordem, setOrdem] = useState<keyof typeof ORDENS>('recentes');
@@ -69,12 +71,14 @@ export function Library({ state, onBook, onAdd, onScan, onSessions }: { state: A
         </section>
       ) : (
         <>
+          <div className="controles">
           <label className="busca"><Icone nome="busca" tamanho={18} /><input type="search" aria-label="Buscar livro ou autor" placeholder="Livro ou autor" value={busca} onChange={(e) => setBusca(e.target.value)} /></label>
           <div className="filtro-vista">
             <div className="seg rolavel" role="group" aria-label="Status">
               {(['Todos', ...STATUSES] as const).map((s) => <button key={s} aria-pressed={filtro === s} onClick={() => setFiltro(s)}>{s}</button>)}
             </div>
             <TrocarVista vista={vista} mudar={setVista} />
+          </div>
           </div>
           {livros.length === 0 ? (
             <section className="card empty">
@@ -152,7 +156,11 @@ export function BookDetail({ state, bookId, agir, onBack, onEdit }: { state: App
         <button className="icone" onClick={onBack} aria-label="Voltar para a Biblioteca"><Icone nome="volta" /></button>
         <button className="btn-subtle" onClick={onEdit}>Editar</button>
       </header>
-      <div className={`palco${livro.cover ? ' com-capa' : ''}`} style={livro.cover ? ({ '--capa': `url("${livro.cover}")` } as React.CSSProperties) : undefined}><BookCover {...livro} large /></div>
+      <div className="duas livro-aberto">
+        <div>
+      <div className={`palco${livro.cover ? ' com-capa' : ''}`} style={livro.cover ? ({ '--capa': `url("${livro.cover}")` } as React.CSSProperties) : undefined}><BookCover {...livro} large />{!livro.cover && <button className="por-capa" onClick={onEdit}><Icone nome="camera" tamanho={18} /> Pôr capa</button>}</div>
+        </div>
+        <div>
       <div className="ficha">
         <h1>{livro.title}</h1>
         <p>{livro.author}</p>
@@ -211,6 +219,8 @@ export function BookDetail({ state, bookId, agir, onBack, onEdit }: { state: App
           {nota.trim() && <button className="btn-ghost" type="submit">Guardar anotação</button>}
         </form>
       </section>
+        </div>
+      </div>
     </>
   );
 }
@@ -222,6 +232,10 @@ export function BookForm({ livro, inicial, agir, onDone, onBack, onDeleted }: { 
   const [capa, setCapa] = useState<string | null>(livro?.cover ?? inicial?.cover ?? null);
   const [status, setStatus] = useState<BookStatus>(livro?.status ?? 'Em jornada');
   const [aviso, setAviso] = useState('');
+  const [dados, setDados] = useState({ titulo: livro?.title ?? inicial?.title ?? '', autor: livro?.author ?? inicial?.author ?? '', isbn: livro?.isbn ?? inicial?.isbn ?? '' });
+  // Só livro novo ganha capa sozinho, e só até a pessoa escolher ou remover uma.
+  const [sozinha, setSozinha] = useState(!livro && !inicial?.cover);
+  const minha = (nova: string | null) => { setSozinha(false); setCapa(nova); };
   const [enviando, setEnviando] = useState(false);
   const [excluindo, setExcluindo] = useState(false);
   return (
@@ -237,22 +251,22 @@ export function BookForm({ livro, inicial, agir, onDone, onBack, onDeleted }: { 
           <div><button className="btn-ghost" onClick={() => setExcluindo(false)}>Manter</button><button className="btn vermelho" onClick={async () => { if (await agir('livroExcluir', { livro: livro.id })) onDeleted(); }}>Excluir</button></div>
         </section>
       )}
-      <form onSubmit={async (e) => {
+      <form onChange={(e) => { const f = new FormData(e.currentTarget); setDados({ titulo: String(f.get('titulo') ?? ''), autor: String(f.get('autor') ?? ''), isbn: String(f.get('isbn') ?? '') }); }} onSubmit={async (e) => {
         e.preventDefault();
         const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
         const dados = { titulo: f.titulo.trim(), autor: f.autor.trim(), isbn: f.isbn.trim(), paginas: Number(f.paginas) };
         setEnviando(true);
         const ok = livro ? await agir('livroEditar', { ...dados, livro: livro.id }) : await agir('livroAdicionar', { ...dados, status, pagina: Number(f.pagina || 0) });
         const id = livro?.id ?? ok?.novo;
-        if (ok && capa !== (livro?.cover ?? null)) await agir('capaSalvar', { livro: id, capa });
+        if (ok && capa !== (livro?.cover ?? null)) { await agir('capaSalvar', { livro: id, capa }); if (!capa) naoProcurarCapa(id); }
         setEnviando(false);
         if (ok) onDone(id);
       }}>
         <section className="card capa-form">
-          <BookCover title={livro?.title ?? (inicial?.title || 'Sua capa')} author={livro?.author ?? inicial?.author ?? ''} cover={capa} />
+          <BookCover title={dados.titulo || 'Sua capa'} author={dados.autor} cover={capa} />
           <div>
             <button type="button" className="btn-ghost" onClick={() => arquivo.current?.click()}><Icone nome="camera" tamanho={18} /> {capa ? 'Trocar capa' : 'Foto da capa'}</button>
-            {capa && <button type="button" className="btn-subtle" onClick={() => setCapa(null)}>Remover</button>}
+            {capa && <button type="button" className="btn-subtle" onClick={() => minha(null)}>Remover</button>}
             {aviso && <p className="error" role="alert">{aviso}</p>}
           </div>
           <input ref={arquivo} type="file" accept="image/*" hidden onChange={async (e) => {
@@ -261,9 +275,10 @@ export function BookForm({ livro, inicial, agir, onDone, onBack, onDeleted }: { 
             if (!f) return;
             const r = await reduzirImagem(f, 1000);
             setAviso(r ? '' : 'Não deu certo abrir esta imagem. Tente outra.');
-            if (r) setCapa(r.dados);
+            if (r) minha(r.dados);
           }} />
         </section>
+        <CapasAchadas dados={dados} sozinha={sozinha} escolher={(nova, porMim) => (porMim ? minha(nova) : setCapa(nova))} />
         <section className="grupo campos">
           <label><span>Título</span><input name="titulo" defaultValue={livro?.title ?? inicial?.title} required maxLength={255} /></label>
           <label><span>Autor</span><input name="autor" defaultValue={livro?.author ?? inicial?.author} maxLength={180} /></label>
@@ -296,6 +311,8 @@ export function Sessions({ state, onBack }: { state: AppState; onBack: () => voi
   return (
     <>
       <header className="topo barra"><button className="icone" onClick={onBack} aria-label="Voltar para a Biblioteca"><Icone nome="volta" /></button><h1>Dias de leitura</h1><span className="icone" /></header>
+      <div className="duas">
+        <div>
       <Calendario mes={mes} mudar={setMes} ate={hoje.slice(0, 7)} dia={(data) => (dias.has(data) ? { classe: 'leu', nome: `${dias.get(data)} páginas`, aberto: dia === data, abrir: () => setDia(dia === data ? null : data) } : null)}>
         <dl className="trio">
           <div><dt>Dias</dt><dd>{new Set(doMes.map((s) => s.date)).size}</dd></div>
@@ -303,11 +320,15 @@ export function Sessions({ state, onBack }: { state: AppState; onBack: () => voi
           <div><dt>Minutos</dt><dd>{doMes.reduce((n, s) => n + s.minutes, 0)}</dd></div>
         </dl>
       </Calendario>
+        </div>
+        <div>
       {lista.length === 0 ? <p className="muted centro">Nenhuma leitura registrada neste mês.</p> : (
         <ul className="grupo sessoes">{lista.map((s, i) => (
           <li key={i}><span><strong>{s.book}</strong><small className="capitular">{formatarDia(s.date, { weekday: 'short', day: 'numeric', month: 'long' })}</small></span><span className="num">{[s.pages ? `${s.pages} p.` : '', s.minutes ? `${s.minutes} min` : ''].filter(Boolean).join(' · ') || 'ajuste'}</span></li>
         ))}</ul>
       )}
+        </div>
+      </div>
     </>
   );
 }

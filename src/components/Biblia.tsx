@@ -86,6 +86,17 @@ export function Biblia({ state, agir, destino }: { state: AppState; agir: Agir; 
   const proximo = lugar.chapter < livro.chapters ? () => ir({ book: livro.id, chapter: lugar.chapter + 1 }) : idx < BOOKS.length - 1 ? () => ir({ book: BOOKS[idx + 1].id, chapter: 1 }) : null;
   const marcaDe = (v: VerseRef) => state.marks.find((m) => m.book === v.book && m.chapter === v.chapter && m.verse === v.verse);
 
+  // No computador, as setas do teclado viram o capítulo.
+  useEffect(() => {
+    const tecla = (e: KeyboardEvent) => {
+      if (modo !== 'ler' || e.altKey || e.ctrlKey || e.metaKey || (e.target as HTMLElement).closest('input, textarea, select, dialog') || document.querySelector('dialog[open]')) return;
+      if (e.key === 'ArrowLeft') anterior?.();
+      if (e.key === 'ArrowRight') proximo?.();
+    };
+    addEventListener('keydown', tecla);
+    return () => removeEventListener('keydown', tecla);
+  });
+
   const alternar = (n: number) => setMarcados((x) => (x.includes(n) ? x.filter((i) => i !== n) : [...x, n].sort((a, b) => a - b)));
   // Arrastar o mouse sobre o texto também marca os versículos por onde passou.
   const marcarArrasto = () => {
@@ -105,6 +116,9 @@ export function Biblia({ state, agir, destino }: { state: AppState; agir: Agir; 
   if (modo === 'marcas') return <Marcas state={state} aoVoltar={() => setModo('ler')} ir={ir} />;
   return (
     <>
+      <div className="leitor">
+      <Indice atual={lugar} ir={ir} />
+      <div className="leitor-texto">
       <header className="topo">
         <h1 className="screen">{livro.name} {lugar.chapter}</h1>
         <button className="icone" onClick={() => setModo('marcas')} aria-label="Minhas marcações"><Icone nome="marcador" /></button>
@@ -140,6 +154,9 @@ export function Biblia({ state, agir, destino }: { state: AppState; agir: Agir; 
         <button className="btn-ghost" disabled={!proximo} onClick={() => proximo?.()}>Próximo <Icone nome="avanca" tamanho={18} /></button>
       </div>
       <p className="muted creditos">Bíblia Livre, © 2018 Diego Santos, Mario Sérgio e Marco Teles. CC BY 3.0 BR. Palavras do original: STEPBible.org, CC BY 4.0.</p>
+      </div>
+      <aside className="ao-lado">
+      {marcados.length === 0 && <DoCapitulo marcas={state.marks.filter((m) => m.book === livro.id && m.chapter === lugar.chapter)} abrir={(m) => versos && setAberto({ ...m, text: versos[m.verse - 1] })} />}
       {marcados.length > 0 && !aberto && !partilhando && (
         <div className="barra-versos" role="toolbar" aria-label={nomeDoTrechoMarcado}>
           <div className="linha"><strong>{nomeDoTrechoMarcado}</strong><button type="button" className="icone" aria-label="Desmarcar" onClick={() => setMarcados([])}><Icone nome="fecha" tamanho={20} /></button></div>
@@ -150,9 +167,44 @@ export function Biblia({ state, agir, destino }: { state: AppState; agir: Agir; 
           </div>
         </div>
       )}
+      </aside>
+      </div>
       {partilhando && marcados.length > 0 && <PartilharVersiculo v={{ book: livro.id, chapter: lugar.chapter, verse: marcados[0], text: trecho }} nome={nomeDoTrechoMarcado} agir={agir} aoFechar={() => { setPartilhando(false); setMarcados([]); }} />}
       {aberto && <Versiculo v={aberto} marca={marcaDe(aberto)} agir={agir} ir={(d) => { setAberto(null); ir(d); }} aoFechar={() => { setAberto(null); setMarcados([]); }} />}
     </>
+  );
+}
+
+/** Índice fixo à esquerda, só no computador: livros e, dentro do aberto, os capítulos. */
+function Indice({ atual, ir }: { atual: Destino; ir: (d: Destino) => void }) {
+  const caixa = useRef<HTMLElement>(null);
+  const [aberto, setAberto] = useState(atual.book);
+  useEffect(() => {
+    setAberto(atual.book);
+    const c = caixa.current;
+    const l = c?.querySelector<HTMLElement>(`[data-livro="${atual.book}"]`);
+    if (c && l) c.scrollTop = l.offsetTop - 60;
+  }, [atual.book]);
+  return (
+    <nav ref={caixa} className="indice" aria-label="Livros da Bíblia">
+      {BOOKS.map((b, i) => (
+        <div key={b.id} data-livro={b.id}>
+          {(i === 0 || i === 39) && <h2>{i ? 'Novo Testamento' : 'Antigo Testamento'}</h2>}
+          <button aria-expanded={aberto === b.id} className={atual.book === b.id ? 'atual' : ''} onClick={() => (b.chapters === 1 ? ir({ book: b.id, chapter: 1 }) : setAberto(aberto === b.id ? '' : b.id))}>{b.name}</button>
+          {aberto === b.id && b.chapters > 1 && <div className="capitulos">{Array.from({ length: b.chapters }, (_, c) => <button key={c} aria-current={(atual.book === b.id && atual.chapter === c + 1) || undefined} aria-label={`${b.name} ${c + 1}`} onClick={() => ir({ book: b.id, chapter: c + 1 })}>{c + 1}</button>)}</div>}
+        </div>
+      ))}
+    </nav>
+  );
+}
+
+function DoCapitulo({ marcas, abrir }: { marcas: AppState['marks']; abrir: (m: VerseRef) => void }) {
+  const notas = marcas.filter((m) => m.note).sort((a, b) => a.verse - b.verse);
+  return (
+    <div className="do-capitulo">
+      {notas.length > 0 && <><h2>Suas notas aqui</h2>{notas.map((m) => <button key={m.verse} onClick={() => abrir(m)}><strong>Versículo {m.verse}</strong>{m.note}</button>)}</>}
+      <p>Clique num versículo, ou arraste sobre o texto, para destacar, anotar e compartilhar.</p>
+    </div>
   );
 }
 

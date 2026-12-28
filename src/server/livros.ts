@@ -35,6 +35,8 @@ const daGoogle = ({ volumeInfo: v }: any): Achado => ({
   cover: v.imageLinks?.thumbnail?.replace('http:', 'https:').replace('&edge=curl', '') ?? null,
   isbn: v.industryIdentifiers?.find((i: any) => i.type === 'ISBN_13')?.identifier ?? '',
 });
+/** Direto pelo código, sem chave. A Open Library responde 404 quando não tem; o Google manda uma capa genérica, barrada em `baixarCapa`. */
+const capasPorIsbn = (isbn: string) => [`https://covers.openlibrary.org/b/isbn/${isbn}-L.jpg?default=false`, `https://books.google.com/books/content?vid=ISBN:${isbn}&printsec=frontcover&img=1&zoom=1&fife=w600`];
 const google = (q: string, limite: number): Promise<any> => (process.env.GOOGLE_BOOKS_KEY ? json(`https://www.googleapis.com/books/v1/volumes?country=BR&maxResults=${limite}&q=${encodeURIComponent(q)}&key=${process.env.GOOGLE_BOOKS_KEY}`) : Promise.resolve(null));
 
 const guardados = new Map<string, FoundBook>();
@@ -63,7 +65,7 @@ async function porIsbn(isbn: string, tenant: number): Promise<FoundBook | null> 
     title: titulo,
     author: arrumar(b?.authors?.[0]) || g.author || o?.authors?.[0]?.name || '',
     pages: b?.page_count || g.pages || o?.number_of_pages || valor(daqui)?.paginas || null,
-    cover: b?.cover_url || g.cover || o?.cover?.large || null,
+    cover: b?.cover_url || g.cover || o?.cover?.large || capasPorIsbn(isbn)[0],
   };
   // Só guarda resposta completa: base fora do ar agora pode responder na próxima.
   if ([cbl, aberta, livrosGoogle].every((r) => r.status === 'fulfilled') && livro.pages) {
@@ -120,6 +122,30 @@ export async function procurarLivros(termo: string, tenant: number): Promise<Fou
 
 // ---- Capas ----
 
+/** Candidatas a capa: primeiro as da própria edição, depois as de livros com o mesmo título. */
+export async function procurarCapas(titulo: string, autor: string, codigo: string): Promise<string[]> {
+  const isbn = lerIsbn(codigo);
+  const capas = isbn ? capasPorIsbn(isbn) : [];
+  const nome = simples(titulo.trim().slice(0, 120));
+  if (nome.length > 2) {
+    const achados = await porTexto(`${titulo} ${autor}`.trim().slice(0, 160)).catch(() => []);
+    for (const l of achados.filter((x) => simples(x.title).startsWith(nome.split(':')[0].trim()))) {
+      if (l.cover) capas.push(l.cover);
+      if (l.isbn) capas.push(capasPorIsbn(l.isbn)[1]);
+    }
+  }
+  return [...new Set(capas)].slice(0, 6);
+}
+
+/** Largura de um JPEG ou PNG, lida do cabeçalho. */
+function largura(b: Buffer): number {
+  if (b.length > 24 && b.readUInt32BE(0) === 0x89504e47) return b.readUInt32BE(16);
+  for (let i = 2; i + 9 < b.length && b[i] === 0xff; i += 2 + b.readUInt16BE(i + 2)) {
+    if (b[i + 1] >= 0xc0 && b[i + 1] <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(b[i + 1])) return b.readUInt16BE(i + 7);
+  }
+  return 0;
+}
+
 const CAPAS = ['openlibrary.org', 'archive.org', 'books.google.com', 'books.google.com.br', 'googleusercontent.com', 'mercadoeditorial.org'];
 const permitida = (url: URL) => url.protocol === 'https:' && !url.port && CAPAS.some((h) => url.hostname === h || url.hostname.endsWith(`.${h}`));
 
@@ -137,6 +163,8 @@ export async function baixarCapa(endereco: string): Promise<{ tipo: string; dado
     if (!r.ok || !['image/jpeg', 'image/png', 'image/webp'].includes(tipo) || Number(r.headers.get('content-length') ?? 0) > 4_000_000) break;
     const dados = await r.arrayBuffer();
     if (dados.byteLength > 4_000_000 || dados.byteLength < 500) break;
+    // Sem capa de verdade, o Google ignora o tamanho pedido e devolve um desenho genérico de 128 px.
+    if (endereco.includes('vid=ISBN') && largura(Buffer.from(dados)) < 200) break;
     return { tipo, dados };
   }
   throw new Erro('Capa não encontrada.', 404);
@@ -147,11 +175,13 @@ let ultima: { em: number; valor: Record<string, string> } | null = null;
 export async function saudeDosLivros() {
   if (ultima && Date.now() - ultima.em < 600_000) return ultima.valor;
   const testar = (p: Promise<unknown>) => p.then((r) => (r ? 'ok' : 'vazio'), (e) => String((e as Error).message).slice(0, 60));
-  const [cbl, openlibrary, googlebooks] = await Promise.all([
+  const [cbl, openlibrary, googlebooks, capas, genericaBarrada] = await Promise.all([
     testar(json('https://brasilapi.com.br/api/isbn/v1/9788535914849')),
     testar(json('https://openlibrary.org/search.json?limit=1&fields=title&q=biblia')),
     process.env.GOOGLE_BOOKS_KEY ? testar(google('biblia', 1)).then((r) => r.replace(/key=\S+/, '')) : 'sem chave',
+    testar(baixarCapa(capasPorIsbn('9788535914849')[1])),
+    baixarCapa(capasPorIsbn('9788578601775')[1]).then(() => 'não', (e) => (e instanceof Erro ? 'ok' : String((e as Error).message).slice(0, 60))),
   ]);
-  ultima = { em: Date.now(), valor: { cbl, openlibrary, googlebooks } };
+  ultima = { em: Date.now(), valor: { cbl, openlibrary, googlebooks, capas, genericaBarrada } };
   return ultima.valor;
 }

@@ -19,7 +19,7 @@ const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
  * Aumente a cada mudança no schema.sql. O arquivo inteiro roda de novo: tabela
  * nova entra sozinha; coluna nova em tabela existente exige ALTER em `migrate`.
  */
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
 
 let pool: mysql.Pool | null = null;
 let ready: Promise<void> | null = null;
@@ -70,6 +70,8 @@ async function migrate(): Promise<void> {
     };
     await colunaNova('events', 'kind', "ENUM('imersao','capacitacao','workshop','congresso') NULL COMMENT 'Formato; curso fica em courses' AFTER event_url");
     await colunaNova('users', 'referred_by', "BIGINT UNSIGNED NULL COMMENT 'Quem indicou o app' AFTER church_id");
+    await colunaNova('clubs', 'category', "ENUM('celula','negocios','estudo','ministerio') NULL COMMENT 'Define a ilustração da capa' AFTER description");
+    if (anterior > 0 && anterior < 6) await connection.query("UPDATE clubs SET category = CASE WHEN name LIKE '%célula%' THEN 'celula' WHEN name LIKE '%negócio%' THEN 'negocios' WHEN name LIKE '%ministério%' OR name LIKE '%lideran%' THEN 'ministerio' ELSE 'estudo' END WHERE category IS NULL");
     // Pontos: quem já tinha história recebe pelos valores novos.
     if (anterior > 0 && anterior < 4) {
       await connection.query(`UPDATE points_ledger SET points = CASE WHEN source = 'perfect_week' THEN ${PONTOS.semanaPerfeita} WHEN ref_type = 'share' THEN ${PONTOS.espalhe} ELSE ${PONTOS.missao} END WHERE source = 'perfect_week' OR (source = 'daily_mission' AND ref_type IN ('mission','share'))`);

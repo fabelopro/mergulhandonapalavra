@@ -109,6 +109,8 @@ export function PlanoAnual({ state, agir, onLer, onBack }: { state: AppState; ag
   return (
     <>
       <header className="topo barra"><button className="icone" onClick={onBack} aria-label="Voltar para o Início"><Icone nome="volta" /></button><h1>A Bíblia em um ano</h1><span className="icone" /></header>
+      <div className="duas">
+        <div>
       <Calendario
         mes={mes}
         mudar={setMes}
@@ -127,9 +129,13 @@ export function PlanoAnual({ state, agir, onLer, onBack }: { state: AppState; ag
           <div><dt>Termina</dt><dd>{formatarDia(fim, { day: 'numeric', month: 'short' }).replace('.', '')}</dd></div>
         </dl>
       </Calendario>
+        </div>
+        <div>
       <section className="leituras">{linha(n)}</section>
       {resto.length > 0 && <section className="turmas"><h2>Para recuperar</h2><div className="leituras">{resto.slice(0, 10).map(linha)}</div></section>}
       <button className="btn-subtle sair-clube" onClick={() => recomecar(state, agir, hoje)}>Recomeçar o plano hoje</button>
+        </div>
+      </div>
     </>
   );
 }
@@ -153,6 +159,8 @@ export function Missions({ state, agir, onMission, onBack }: { onBack: () => voi
   return (
     <>
       <header className="topo barra"><button className="icone" onClick={onBack} aria-label="Voltar para o Início"><Icone nome="volta" /></button><span className="icone" /></header>
+      <div className="duas">
+        <div>
       <section className="jogo">
         <h1>Missões</h1>
         <p className="jogo-nivel"><span>Nível {nivel.n}</span><b>{nivel.nome}</b></p>
@@ -178,6 +186,8 @@ export function Missions({ state, agir, onMission, onBack }: { onBack: () => voi
         </details>
       )}
 
+        </div>
+        <div>
       {state.goals.length > 0 && <Objetivos state={state} agir={agir} />}
 
       <section className="objetivos">
@@ -226,6 +236,8 @@ export function Missions({ state, agir, onMission, onBack }: { onBack: () => voi
         </ul>
         <p>A cada 7 dias seguidos você ganha um fôlego reserva. Se perder um dia, ele segura a sequência. Dá para guardar dois.</p>
       </details>
+        </div>
+      </div>
     </>
   );
 }
