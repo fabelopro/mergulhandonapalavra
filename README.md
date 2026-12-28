@@ -7,7 +7,7 @@ Astro 7 (SSR), React em ilhas e MySQL 8 ou MariaDB. Node 24.
 
 | Perfil | Onde entra | O que alcança |
 | --- | --- | --- |
-| Master | `/painel` | Tudo: números, pessoas, igrejas, cursos, clubes, eventos e mensagens |
+| Master | `/painel` | Tudo: números, pessoas, igrejas, clubes, eventos (cursos inclusos), banners, lojinha e mensagens |
 | Moderador (líder ou secretaria) | `/painel` | Só alunos, cursos, clubes e eventos das igrejas da região dele |
 | Aluno | `/app` | Só os próprios dados |
 
@@ -45,6 +45,7 @@ npm run dev
 
 - `src/components`: telas do aluno (`AppShell`), painel (`Painel`) e contas (`Conta`)
 - `src/server`: contas, permissões e ações de cada perfil
+- `src/lib/pontos.ts`: regras de pontos, níveis e sequência, num lugar só
 - `src/pages`: páginas e rotas de API
 - `database/schema.sql`: tabelas. Mudou? Aumente `SCHEMA_VERSION` em `src/lib/db.ts` com migração aditiva
 - `public/biblia`: Bíblia Livre por livro (CC BY 3.0 BR)

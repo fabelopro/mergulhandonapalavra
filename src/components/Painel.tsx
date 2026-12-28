@@ -2,8 +2,10 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import '../styles/app.css';
 import '../styles/painel.css';
 import { api, aplicarTema, temaSalvo } from '../lib/api';
-import { formatarDia, formatarHora } from '../lib/datas';
-import { Helmet } from './brand';
+import { formatarDia, formatarHora, hojeIso } from '../lib/datas';
+import { FORMATOS_DE_EVENTO, TIPOS_COM_DATA } from '../lib/eventos';
+import { reduzirImagem } from '../lib/imagem';
+import { Helmet, Icone } from './brand';
 import { Rosca } from './Rosca';
 import { TrocarVista, useVista, type Vista } from './Vista';
 import { SUGESTOES_DE_CLUBE } from '../lib/sugestoes';
@@ -11,7 +13,7 @@ import { SUGESTOES_DE_CLUBE } from '../lib/sugestoes';
 type Papel = 'master' | 'moderador';
 interface Igreja { id: number; nome: string; cidade: string; uf: string; ativa: number }
 interface Base { usuario: { nome: string; papel: Papel }; igrejas: Igreja[] }
-type Secao = 'visao' | 'pessoas' | 'igrejas' | 'cursos' | 'clubes' | 'eventos' | 'mensagens';
+type Secao = 'visao' | 'pessoas' | 'igrejas' | 'inicio' | 'clubes' | 'eventos' | 'mensagens';
 type Avisar = (texto: string) => void;
 
 const painel = <T = any,>(acao: string, dados?: Record<string, unknown>) => api<T>('painel', acao, dados);
@@ -47,7 +49,9 @@ export default function Painel() {
   const carregar = () => painel<Base>('inicio').then(setBase, (e) => (e.status === 401 || e.status === 403 ? location.replace('/entrar') : setErro(e.message)));
   useEffect(() => {
     aplicarTema(temaSalvo());
-    if (new URLSearchParams(location.search).has('clube')) setSecao('clubes');
+    const pedido = new URLSearchParams(location.search);
+    if (pedido.has('clube')) setSecao('clubes');
+    else if (['eventos', 'inicio'].includes(pedido.get('secao') ?? '')) setSecao(pedido.get('secao') as Secao);
     void carregar();
   }, []);
   useEffect(() => {
@@ -59,7 +63,7 @@ export default function Painel() {
   if (!base) return <main className="painel-corpo" aria-busy="true" />;
 
   const master = base.usuario.papel === 'master';
-  const secoes: [Secao, string][] = [['visao', 'Visão geral'], ['pessoas', master ? 'Pessoas' : 'Alunos'], ...(master ? [['igrejas', 'Igrejas'] as [Secao, string]] : []), ['cursos', 'Cursos'], ['clubes', 'Clubes'], ['eventos', 'Eventos'], ...(master ? [['mensagens', 'Mensagens'] as [Secao, string]] : [])];
+  const secoes: [Secao, string][] = [['visao', 'Visão geral'], ['pessoas', master ? 'Pessoas' : 'Alunos'], ...(master ? [['igrejas', 'Igrejas'] as [Secao, string]] : []), ['clubes', 'Clubes'], ['eventos', 'Eventos'], ...(master ? [['inicio', 'Início do app'] as [Secao, string], ['mensagens', 'Mensagens'] as [Secao, string]] : [])];
   const comum = { base, master, avisar: setAviso };
   return (
     <div className="painel">
@@ -74,9 +78,9 @@ export default function Painel() {
         {secao === 'visao' && <Visao {...comum} />}
         {secao === 'pessoas' && <Pessoas {...comum} />}
         {secao === 'igrejas' && <Igrejas {...comum} recarregar={carregar} />}
-        {secao === 'cursos' && <Cursos {...comum} />}
         {secao === 'clubes' && <Clubes {...comum} />}
         {secao === 'eventos' && <Eventos {...comum} />}
+        {secao === 'inicio' && <InicioDoApp {...comum} />}
         {secao === 'mensagens' && <Mensagens {...comum} />}
       </main>
       {aviso && <p className="toast" role="status">{aviso}</p>}
@@ -142,10 +146,10 @@ const FiltroIgreja = ({ base, valor, mudar, extra }: { base: Base; valor: string
 
 const Estado = ({ erro, vazio }: { erro?: string; vazio?: string }) => <p className="painel-vazio" role={erro ? 'alert' : undefined}>{erro || vazio}</p>;
 
-interface Item { id: number; nome: string; detalhe: string; lado?: string; marca?: ReactNode; preso?: boolean }
+interface Item { id: number | string; nome: string; detalhe: string; lado?: string; marca?: ReactNode; preso?: boolean }
 
 /** Coleção do painel: cartões em grade, com lista como opção. */
-function Colecao({ itens, vista, abrir }: { itens: Item[]; vista: Vista; abrir: (id: number) => void }) {
+function Colecao({ itens, vista, abrir }: { itens: Item[]; vista: Vista; abrir: (id: any) => void }) {
   return (
     <ul className={vista === 'grade' ? 'cartoes' : 'lista clicavel'}>{itens.map((i) => (
       <li key={i.id}><button disabled={i.preso} onClick={() => abrir(i.id)}>
@@ -399,24 +403,9 @@ const FORMATOS: [string, string][] = [['', 'Não definido'], ['online', 'Online'
 const contar = (n: number, vagas: number | null, um: string, varios: string) => (vagas ? `${n}/${vagas} ${varios}` : `${n} ${n === 1 ? um : varios}`);
 const comoItem = (i: any, nome: string, ...detalhes: (string | null)[]): Item => ({ id: i.id, nome, detalhe: [...detalhes, lugar(i) ?? 'Todas as igrejas'].filter(Boolean).join(' · '), lado: i.editavel ? SITUACAO[i.status] : 'Criado pelo master', preso: !i.editavel });
 
-function Cursos(comum: Comum) {
-  const [vista, setVista] = useVista('painel-cursos');
-  const [aberto, setAberto] = useState<number | 'novo' | null>(null);
-  const { valor, erro, recarregar } = useDados<any[]>('cursos');
-  return (
-    <>
-      <Titulo nome="Cursos" vista={valor?.length ? vista : undefined} mudar={setVista}><button className="btn" onClick={() => setAberto('novo')}>Criar curso</button></Titulo>
-      {erro && <Estado erro={erro} />}
-      {valor?.length === 0 && <Estado vazio="Nenhum curso ainda." />}
-      {valor && valor.length > 0 && <Colecao vista={vista} abrir={setAberto} itens={valor.map((c) => comoItem(c, c.titulo, contar(c.aulas, null, 'aula', 'aulas'), contar(c.inscritos, c.vagas, 'inscrito', 'inscritos')))} />}
-      {aberto !== null && <Curso key={aberto} {...comum} id={aberto} trocar={setAberto} aoMudar={recarregar} />}
-    </>
-  );
-}
-
 function Curso({ id, base, master, avisar, trocar, aoMudar }: Comum & { id: number | 'novo'; trocar: (id: number | null) => void; aoMudar: () => void }) {
   const novo = id === 'novo';
-  const [c, setC] = useState<any>(novo ? { status: 'draft', aulas: [], inscritos: [] } : null);
+  const [c, setC] = useState<any>(novo ? { status: 'draft', capa: null, aulas: [], inscritos: [] } : null);
   const [erro, setErro] = useState('');
   const [aula, setAula] = useState<any>(null);
   const abrir = () => painel('curso', { id }).then(setC, (e) => setErro(e.message));
@@ -448,8 +437,9 @@ function Curso({ id, base, master, avisar, trocar, aoMudar }: Comum & { id: numb
             </section>
           )}
           <h3>{novo ? '' : 'Dados do curso'}</h3>
-          <Formulario botao={novo ? 'Criar curso' : 'Salvar curso'} enviar={async (d) => { const r = await painel('cursoSalvar', { ...d, id: novo ? null : id }); aoMudar(); avisar('Salvo.'); if (novo) trocar(r.id); else await abrir(); }}>
+          <Formulario botao={novo ? 'Criar curso' : 'Salvar curso'} enviar={async (d) => { const r = await painel('cursoSalvar', { ...d, capa: c.capa, id: novo ? null : id }); aoMudar(); avisar('Salvo.'); if (novo) trocar(r.id); else await abrir(); }}>
             <Campo rotulo="Título" name="titulo" defaultValue={c.titulo} required maxLength={180} />
+            <CampoImagem rotulo="Capa (opcional)" dica="Deitada, de preferência 1600 × 900." valor={c.capa} mudar={(capa) => setC({ ...c, capa })} />
             <label className="field"><span>Descrição</span><textarea name="descricao" rows={4} defaultValue={c.descricao} /></label>
             <Escolha rotulo="Para qual igreja" name="igreja" defaultValue={c.igreja ?? ''} opcoes={opcoesDeIgreja(base, master ? 'Todas as igrejas' : 'Escolha')} required={!master} />
             <div className="lado">
@@ -576,24 +566,68 @@ function ConversaDoClube({ clube }: { clube: number }) {
 
 const Dia = ({ inicio }: { inicio: string }) => <span className="data-bloco" aria-hidden="true"><b>{Number(inicio.slice(8, 10))}</b>{formatarDia(inicio, { month: 'short' }).replace('.', '')}</span>;
 
+type Aberto = { tipo: 'evento' | 'curso' | 'escolher'; id: number | 'novo'; formato?: string };
+
+/** Cursos e eventos na mesma lista: quem cria escolhe só o formato. */
 function Eventos(comum: Comum) {
   const [vista, setVista] = useVista('painel-eventos');
-  const [aberto, setAberto] = useState<number | 'novo' | null>(null);
-  const { valor, erro, recarregar } = useDados<any[]>('eventos');
+  const [filtro, setFiltro] = useState('');
+  const [aberto, setAberto] = useState<Aberto | null>(null);
+  const eventos = useDados<any[]>('eventos');
+  const cursos = useDados<any[]>('cursos');
+  const itens = eventos.valor && cursos.valor ? [
+    ...eventos.valor.map((v) => ({ formato: v.tipo ?? '', item: { ...comoItem(v, v.titulo, NOME_DO_FORMATO[v.tipo] ?? null, `${formatarDia(v.inicio, { day: 'numeric', month: 'short' })}, ${formatarHora(v.inicio)}`, contar(v.inscritos, v.vagas, 'inscrito', 'inscritos')), id: `evento-${v.id}`, marca: <Dia inicio={v.inicio} /> } })),
+    ...cursos.valor.map((c) => ({ formato: 'curso', item: { ...comoItem(c, c.titulo, 'Curso', contar(c.aulas, null, 'aula', 'aulas'), contar(c.inscritos, c.vagas, 'inscrito', 'inscritos')), id: `curso-${c.id}`, marca: <span className="data-bloco" aria-hidden="true"><Icone nome="lista" /></span> } })),
+  ] : null;
+  const formatos = Object.keys(NOME_DO_FORMATO).filter((f) => itens?.some((i) => i.formato === f));
+  const erro = eventos.erro || cursos.erro;
   return (
     <>
-      <Titulo nome="Eventos" vista={valor?.length ? vista : undefined} mudar={setVista}><button className="btn" onClick={() => setAberto('novo')}>Criar evento</button></Titulo>
+      <Titulo nome="Eventos" vista={itens?.length ? vista : undefined} mudar={setVista}><button className="btn" onClick={() => setAberto({ tipo: 'escolher', id: 'novo' })}>Criar evento</button></Titulo>
       {erro && <Estado erro={erro} />}
-      {valor?.length === 0 && <Estado vazio="Congresso, vigília, encontro de líderes: crie o primeiro e ele aparece no app dos alunos." />}
-      {valor && valor.length > 0 && <Colecao vista={vista} abrir={setAberto} itens={valor.map((v) => ({ ...comoItem(v, v.titulo, vista === 'lista' ? formatarDia(v.inicio, { day: 'numeric', month: 'short' }) : null, formatarHora(v.inicio), contar(v.inscritos, v.vagas, 'inscrito', 'inscritos')), marca: <Dia inicio={v.inicio} /> }))} />}
-      {aberto !== null && <Evento key={aberto} {...comum} id={aberto} trocar={setAberto} aoMudar={recarregar} />}
+      {itens?.length === 0 && <Estado vazio="Crie um curso, imersão, capacitação, workshop ou congresso. Ele aparece na aba Eventos do app." />}
+      {formatos.length > 1 && <div className="chips filtros" role="group" aria-label="Formato"><button className="chip" aria-pressed={!filtro} onClick={() => setFiltro('')}>Todos</button>{formatos.map((f) => <button key={f} className="chip" aria-pressed={filtro === f} onClick={() => setFiltro(f)}>{FORMATOS_DE_EVENTO[f as 'curso'][1]}</button>)}</div>}
+      {itens && itens.length > 0 && <Colecao vista={vista} abrir={(chave: string) => { const [tipo, id] = chave.split('-'); setAberto({ tipo: tipo as 'evento', id: Number(id) }); }} itens={itens.filter((i) => !filtro || i.formato === filtro).map((i) => i.item)} />}
+      {aberto?.tipo === 'escolher' && (
+        <Folha titulo="Qual é o formato?" aoFechar={() => setAberto((a) => (a?.tipo === 'escolher' ? null : a))}>
+          <div className="formatos">{Object.entries(NOME_DO_FORMATO).map(([f, nome]) => <button key={f} onClick={() => setAberto({ tipo: f === 'curso' ? 'curso' : 'evento', id: 'novo', formato: f })}><strong>{nome}</strong><small>{EXPLICA[f]}</small></button>)}</div>
+        </Folha>
+      )}
+      {aberto?.tipo === 'evento' && <Evento key={`e${aberto.id}`} {...comum} id={aberto.id} formato={aberto.formato} trocar={(id) => setAberto(id === null ? null : { tipo: 'evento', id })} aoMudar={eventos.recarregar} />}
+      {aberto?.tipo === 'curso' && <Curso key={`c${aberto.id}`} {...comum} id={aberto.id} trocar={(id) => setAberto(id === null ? null : { tipo: 'curso', id })} aoMudar={cursos.recarregar} />}
     </>
   );
 }
 
-function Evento({ id, base, master, avisar, trocar, aoMudar }: Comum & { id: number | 'novo'; trocar: (id: number | null) => void; aoMudar: () => void }) {
+const NOME_DO_FORMATO: Record<string, string> = Object.fromEntries(Object.entries(FORMATOS_DE_EVENTO).map(([f, [nome]]) => [f, nome]));
+const EXPLICA: Record<string, string> = { curso: 'Aulas para seguir no próprio ritmo', imersao: 'Um ou mais dias de dedicação', capacitacao: 'Treinamento de líderes e equipes', workshop: 'Encontro prático', congresso: 'Grande encontro, com data e lugar' };
+
+/** Imagem reduzida no aparelho antes de enviar. */
+function CampoImagem({ rotulo, dica, valor, mudar, obrigatoria = false }: { rotulo: string; dica: string; valor: string | null; mudar: (v: string | null) => void; obrigatoria?: boolean }) {
+  const arquivo = useRef<HTMLInputElement>(null);
+  const [aviso, setAviso] = useState('');
+  return (
+    <div className="field campo-imagem">
+      <span>{rotulo}</span>
+      {valor && <img src={valor} alt="" />}
+      <div><button type="button" className="btn-ghost" onClick={() => arquivo.current?.click()}>{valor ? 'Trocar imagem' : 'Escolher imagem'}</button>{valor && !obrigatoria && <button type="button" className="btn-subtle perigo" onClick={() => mudar(null)}>Remover</button>}</div>
+      <small className="muted">{dica}</small>
+      {aviso && <p className="error" role="alert">{aviso}</p>}
+      <input ref={arquivo} type="file" accept="image/*" hidden onChange={async (e) => {
+        const f = e.target.files?.[0];
+        e.target.value = '';
+        if (!f) return;
+        const r = await reduzirImagem(f, 1920);
+        setAviso(r ? '' : 'Não deu certo abrir esta imagem. Tente outra.');
+        if (r) mudar(r.dados);
+      }} />
+    </div>
+  );
+}
+
+function Evento({ id, formato, base, master, avisar, trocar, aoMudar }: Comum & { id: number | 'novo'; formato?: string; trocar: (id: number | null) => void; aoMudar: () => void }) {
   const novo = id === 'novo';
-  const [v, setV] = useState<any>(novo ? { status: 'open', inscritos: [] } : null);
+  const [v, setV] = useState<any>(novo ? { status: 'open', tipo: formato, capa: null, inscritos: [] } : null);
   const [erro, setErro] = useState('');
   const abrir = () => painel('evento', { id }).then(setV, (e) => setErro(e.message));
   useEffect(() => { if (!novo) void abrir(); }, []);
@@ -603,8 +637,10 @@ function Evento({ id, base, master, avisar, trocar, aoMudar }: Comum & { id: num
       {v && (
         <>
           {v.inscritos.length > 0 && <section className="resumo-pessoa"><h3>Presença ({v.inscritos.filter((p: any) => p.veio).length}/{v.inscritos.length})</h3><ul>{v.inscritos.map((p: any) => <li key={p.id}><label className="check"><input type="checkbox" checked={Boolean(p.veio)} onChange={(e) => painel('eventoPresenca', { id, pessoa: p.id, veio: e.target.checked }).then(abrir, (x) => setErro(x.message))} /><span>{p.nome}</span></label></li>)}</ul></section>}
-          <Formulario botao={novo ? 'Criar evento' : 'Salvar evento'} enviar={async (d) => { await painel('eventoSalvar', { ...d, id: novo ? null : id }); aoMudar(); avisar('Salvo.'); if (novo) trocar(null); else await abrir(); }}>
+          <Formulario botao={novo ? 'Criar evento' : 'Salvar evento'} enviar={async (d) => { await painel('eventoSalvar', { ...d, capa: v.capa, id: novo ? null : id }); aoMudar(); avisar('Salvo.'); if (novo) trocar(null); else await abrir(); }}>
+            <Escolha rotulo="Formato" name="tipo" defaultValue={v.tipo || 'workshop'} opcoes={TIPOS_COM_DATA.map((t) => [t, NOME_DO_FORMATO[t]])} />
             <Campo rotulo="Título" name="titulo" defaultValue={v.titulo} required maxLength={180} />
+            <CampoImagem rotulo="Capa (opcional)" dica="Deitada, de preferência 1600 × 900." valor={v.capa} mudar={(capa) => setV({ ...v, capa })} />
             <div className="lado"><Campo rotulo="Começa" name="inicio" type="datetime-local" defaultValue={v.inicio} required /><Campo rotulo="Termina (opcional)" name="fim" type="datetime-local" defaultValue={v.fim} /></div>
             <Campo rotulo="Local (opcional)" name="local" defaultValue={v.local} maxLength={255} />
             <Campo rotulo="Link (opcional, aparece para quem confirmar)" name="link" type="url" placeholder="https://" defaultValue={v.link} />
@@ -617,6 +653,55 @@ function Evento({ id, base, master, avisar, trocar, aoMudar }: Comum & { id: num
           </Formulario>
         </>
       )}
+    </Folha>
+  );
+}
+
+// ---- Início do app ----
+
+const DESTINOS: [string, string][] = [['nenhum', 'Nada, é só um aviso'], ['evento', 'Um evento'], ['curso', 'Um curso'], ['loja', 'A lojinha'], ['link', 'Outro link']];
+
+function InicioDoApp({ base, avisar }: Comum) {
+  const { valor, erro, recarregar } = useDados<any>('inicioDoApp');
+  const [aberto, setAberto] = useState<any>(null);
+  const situacao = (b: any) => { const hoje = hojeIso(); return !b.ativo ? 'Desligado' : b.fim && b.fim < hoje ? 'Terminou' : b.inicio && b.inicio > hoje ? `Entra em ${formatarDia(b.inicio, { day: 'numeric', month: 'short' })}` : 'No ar'; };
+  return (
+    <>
+      <Titulo nome="Início do app"><button className="btn" onClick={() => setAberto({ destino: 'nenhum', ativo: 1, ordem: valor?.banners.length ?? 0, imagem: null })}>Criar banner</button></Titulo>
+      {erro && <Estado erro={erro} />}
+      {valor?.banners.length === 0 && <Estado vazio="Enquanto não há banner, o app mostra ali os próximos eventos." />}
+      {valor && valor.banners.length > 0 && <ul className="banners-lista">{valor.banners.map((b: any) => <li key={b.id}><button onClick={() => setAberto(b)}><img src={b.imagem} alt="" /><span>{b.titulo}<small>{[lugar(b) ?? 'Todas as igrejas', situacao(b)].join(' · ')}</small></span></button></li>)}</ul>}
+      {valor && (
+        <section className="lojinha">
+          <h2>Lojinha</h2>
+          <Formulario botao="Salvar link" enviar={async (d) => { await painel('lojaSalvar', d); recarregar(); avisar(d.link ? 'Lojinha ligada no app.' : 'Lojinha desligada.'); }}>
+            <Campo rotulo="Link da loja" name="link" type="url" placeholder="https://" defaultValue={valor.loja} />
+          </Formulario>
+          <p className="muted">Com o link, o botão Lojinha aparece nos livros e nos clubes. Sem ele, nada aparece.</p>
+        </section>
+      )}
+      {aberto && <Banner key={aberto.id ?? 'novo'} b={aberto} base={base} eventos={valor.eventos} cursos={valor.cursos} avisar={avisar} aoMudar={recarregar} aoFechar={() => setAberto(null)} />}
+    </>
+  );
+}
+
+function Banner({ b, base, eventos, cursos, avisar, aoMudar, aoFechar }: { b: any; base: Base; eventos: any[]; cursos: any[]; avisar: Avisar; aoMudar: () => void; aoFechar: () => void }) {
+  const [imagem, setImagem] = useState<string | null>(b.imagem);
+  const [destino, setDestino] = useState<string>(b.destino);
+  const lista = destino === 'evento' ? eventos : cursos;
+  return (
+    <Folha titulo={b.id ? 'Editar banner' : 'Criar banner'} aoFechar={aoFechar}>
+      <Formulario botao={b.id ? 'Salvar banner' : 'Publicar banner'} enviar={async (d) => { await painel('bannerSalvar', { ...d, id: b.id ?? null, destino, capa: imagem, ativo: !b.id || d.ativo === 'on' }); aoMudar(); avisar('Salvo.'); aoFechar(); }}>
+        <CampoImagem obrigatoria rotulo="Imagem" dica="Use 1600 × 700, com o texto no centro: no computador, as bordas de cima e de baixo podem ser cortadas." valor={imagem} mudar={setImagem} />
+        <Campo rotulo="Título (descreve a imagem para quem não enxerga)" name="titulo" defaultValue={b.titulo} required maxLength={180} />
+        <Escolha rotulo="Ao tocar, abre" value={destino} onChange={(e) => setDestino(e.target.value)} opcoes={DESTINOS} />
+        {(destino === 'evento' || destino === 'curso') && (lista.length ? <Escolha key={destino} rotulo={destino === 'evento' ? 'Evento' : 'Curso'} name="alvo" defaultValue={b.destino === destino ? b.alvo : lista[0].id} opcoes={lista.map((x) => [x.id, x.titulo])} /> : <p className="muted">Nenhum {destino} aberto agora.</p>)}
+        {destino === 'link' && <Campo rotulo="Link" name="alvo" type="url" placeholder="https://" defaultValue={b.destino === 'link' ? b.alvo : ''} required />}
+        <div className="lado"><Campo rotulo="Aparece a partir de" name="inicio" type="date" defaultValue={b.inicio ?? ''} /><Campo rotulo="Some depois de" name="fim" type="date" defaultValue={b.fim ?? ''} /></div>
+        <div className="lado"><Escolha rotulo="Para quem" name="igreja" defaultValue={b.igreja ?? ''} opcoes={opcoesDeIgreja(base, 'Todas as igrejas')} /><Campo rotulo="Ordem" name="ordem" type="number" min={0} max={999} defaultValue={b.ordem} /></div>
+        {b.id && <label className="check"><input type="checkbox" name="ativo" defaultChecked={Boolean(b.ativo)} /><span>Mostrar no app</span></label>}
+      </Formulario>
+      {b.id && <button className="btn-subtle perigo" onClick={async () => { if (!confirm(`Excluir o banner "${b.titulo}"?`)) return; try { await painel('bannerExcluir', { id: b.id }); aoMudar(); aoFechar(); } catch (e) { avisar((e as Error).message); } }}>Excluir banner</button>}
     </Folha>
   );
 }

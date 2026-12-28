@@ -381,7 +381,7 @@ CREATE TABLE IF NOT EXISTS achievements (
   description     VARCHAR(255)    NULL,
   icon            VARCHAR(60)     NULL,
   target          INT UNSIGNED    NOT NULL DEFAULT 1,
-  points          INT UNSIGNED    NULL COMMENT 'Valor no protótipo; só creditar após decisão do Fabio',
+  points          INT UNSIGNED    NULL COMMENT 'Creditados uma vez por ocorrência',
   is_repeatable   TINYINT(1)      NOT NULL DEFAULT 0,
   sort_order      INT             NOT NULL DEFAULT 0,
   is_active       TINYINT(1)      NOT NULL DEFAULT 1,
@@ -565,6 +565,7 @@ CREATE TABLE IF NOT EXISTS events (
   cover_url       VARCHAR(500)    NULL,
   location        VARCHAR(255)    NULL,
   event_url       VARCHAR(500)    NULL,
+  kind            ENUM('imersao','capacitacao','workshop','congresso') NULL COMMENT 'Formato; curso fica em courses',
   capacity        INT UNSIGNED    NULL,
   starts_at       DATETIME        NOT NULL,
   ends_at         DATETIME        NULL,
@@ -821,6 +822,45 @@ CREATE TABLE IF NOT EXISTS reminders_sent (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ----------------------------------------------------------------------------
+-- Início do app: banners, lojinha e imagens
+-- ----------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS media (
+  media_key       CHAR(32)        NOT NULL COMMENT 'Sorteada; troca a cada imagem nova',
+  tenant_id       BIGINT UNSIGNED NOT NULL,
+  data            MEDIUMBLOB      NOT NULL,
+  created_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (media_key),
+  CONSTRAINT fk_media_tenant FOREIGN KEY (tenant_id) REFERENCES tenants (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS banners (
+  id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id       BIGINT UNSIGNED NOT NULL,
+  church_id       BIGINT UNSIGNED NULL COMMENT 'NULL = todas as igrejas',
+  title           VARCHAR(180)    NOT NULL COMMENT 'Lido por leitores de tela',
+  image_url       VARCHAR(500)    NOT NULL,
+  target_kind     ENUM('nenhum','evento','curso','loja','link') NOT NULL DEFAULT 'nenhum',
+  target_ref      VARCHAR(500)    NULL COMMENT 'Id do evento ou curso, ou endereço',
+  starts_on       DATE            NULL,
+  ends_on         DATE            NULL,
+  sort_order      INT             NOT NULL DEFAULT 0,
+  is_active       TINYINT(1)      NOT NULL DEFAULT 1,
+  created_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_banners_order (tenant_id, is_active, sort_order),
+  CONSTRAINT fk_banners_church FOREIGN KEY (tenant_id, church_id) REFERENCES churches (tenant_id, id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS app_settings (
+  tenant_id       BIGINT UNSIGNED NOT NULL,
+  setting_key     VARCHAR(60)     NOT NULL COMMENT 'Ex.: loja',
+  setting_value   VARCHAR(1000)   NOT NULL,
+  PRIMARY KEY (tenant_id, setting_key),
+  CONSTRAINT fk_app_settings_tenant FOREIGN KEY (tenant_id) REFERENCES tenants (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------------------------
 -- Seed seguro de catálogos (sem texto de tradução em licenciamento)
 -- ----------------------------------------------------------------------------
 
@@ -841,13 +881,13 @@ ON DUPLICATE KEY UPDATE
   is_default = VALUES(is_default),
   copyright_notice = VALUES(copyright_notice);
 
--- As 12 primeiras vêm do protótipo. As demais já estavam no schema original e
--- não têm pontos definidos (a semana perfeita credita 10 pelo points_ledger).
+-- Regras em src/lib/pontos.ts. Semana perfeita e nível ficam sem pontos aqui: a
+-- semana credita pelo points_ledger e subir de nível já é consequência.
 INSERT INTO achievements (code, name, description, icon, target, points, is_repeatable, sort_order) VALUES
   ('primeira-sessao', 'Primeira sessão',   'Primeira leitura registrada.',        'book-open',      1,   10, 0, 10),
   ('tres-dias',       'Três dias',         'Leitura registrada em 3 dias.',       'flame',          3,   30, 0, 20),
   ('cem-paginas',     'Cem páginas',       '100 páginas lidas no total.',         'files',          100, 40, 0, 30),
-  ('meta-diaria',     'Meta do dia',       'Meta diária cumprida.',               'target',         1,   25, 1, 40),
+  ('meta-diaria',     'Meta do dia',       'Meta diária cumprida.',               'target',         1,   10, 1, 40),
   ('livro-concluido', 'Livro concluído',   'Um livro terminado, com compilado das anotações.', 'book-check', 1, 50, 1, 50),
   ('biblioteca',      'Biblioteca',        '5 livros na biblioteca.',             'library',        5,   30, 0, 60),
   ('clube',           'Clube',             'Participar de um clube de leitura.',  'users',          1,   20, 0, 70),
@@ -856,14 +896,14 @@ INSERT INTO achievements (code, name, description, icon, target, points, is_repe
   ('evento',          'Evento',            'Participar de um evento.',            'calendar',       1,   20, 0, 100),
   ('anotacoes',       'Anotações',         '3 anotações registradas.',            'pencil',         3,   25, 0, 110),
   ('biblia-ano',      'Bíblia no ano',     '7 dias do plano anual de leitura.',   'route',          7,   30, 0, 120),
-  ('primeiro-mergulho', 'Primeiro mergulho', 'Primeira missão do dia concluída.', 'waves',          1,   NULL, 0, 130),
+  ('primeiro-mergulho', 'Primeiro mergulho', 'Primeira missão do dia concluída.', 'waves',          1,   10, 0, 130),
   ('semana-perfeita', 'Semana perfeita',   'Sete dias seguidos de missão.',       'calendar-check', 7,   NULL, 1, 140),
   ('subiu-de-nivel',  'Subiu de nível',    'Novo nível alcançado.',               'arrow-up',       1,   NULL, 1, 150),
-  ('sequencia-7',     '7 dias',            'Sequência de 7 dias.',                'flame',          7,   NULL, 0, 160),
-  ('sequencia-30',    '30 dias',           'Sequência de 30 dias.',               'flame',          30,  NULL, 0, 170),
-  ('plano-metade',    'Metade do plano',   'Metade do plano anual de leitura.',   'route',          183, NULL, 0, 180),
-  ('espalhe',         'Espalhe a Palavra', 'Versículos compartilhados em 7 dias.', 'send',         7,   NULL, 0, 185),
-  ('plano-concluido', 'Plano concluído',   'Plano anual de leitura concluído.',   'flag',           365, NULL, 1, 190)
+  ('sequencia-7',     '7 dias',            'Sequência de 7 dias.',                'flame',          7,   30, 0, 160),
+  ('sequencia-30',    '30 dias',           'Sequência de 30 dias.',               'flame',          30,  100, 0, 170),
+  ('plano-metade',    'Metade do plano',   'Metade do plano anual de leitura.',   'route',          183, 100, 0, 180),
+  ('espalhe',         'Espalhe a Palavra', 'Versículos compartilhados em 7 dias.', 'send',         7,   30, 0, 185),
+  ('plano-concluido', 'Plano concluído',   'Plano anual de leitura concluído.',   'flag',           365, 300, 1, 190)
 ON DUPLICATE KEY UPDATE
   name = VALUES(name), description = VALUES(description), icon = VALUES(icon),
   target = VALUES(target), points = VALUES(points),

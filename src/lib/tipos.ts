@@ -15,13 +15,16 @@ export interface Book {
 export interface FoundBook { isbn: string; title: string; author: string; pages: number | null; cover: string | null }
 export interface Club {
   id: string; name: string; book: string; cadence: string; occupied: number; capacity: number | null; members: Diver[]; next: Meeting | null;
+  /** Missões da turma nesta semana e a meta coletiva. Nunca mostra quem fez ou deixou de fazer. */
+  week: { done: number; target: number } | null;
 }
 /** Datas locais de São Paulo: AAAA-MM-DDTHH:MM. */
 export interface Meeting { id: string; title: string; start: string; place: string; url: string; notes: string }
 export interface Speech { id: string; author: Diver; text: string; at: string; canDelete: boolean }
 export interface ClubPost extends Speech { pinned: boolean; comments: Speech[] }
 export interface ClubRoom { id: string; leader: boolean; member: boolean; meetings: Meeting[]; posts: ClubPost[] }
-export interface AppEvent { id: string; title: string; description: string; start: string; end: string | null; place: string; url: string; occupied: number; capacity: number | null; going: boolean }
+export interface Banner { id: string; title: string; image: string; target: 'nenhum' | 'evento' | 'curso' | 'loja' | 'link'; ref: string }
+export interface AppEvent { id: string; kind: 'imersao' | 'capacitacao' | 'workshop' | 'congresso' | null; cover: string | null; title: string; description: string; start: string; end: string | null; place: string; url: string; occupied: number; capacity: number | null; going: boolean }
 export interface Achievement { code: string; name: string; description: string; target: number; progress: number; points: number | null; unlocked: boolean; date: string | null; times: number }
 export interface Celebration { id: string; code: string; name: string; description: string; points: number }
 export interface VerseRef { book: string; chapter: number; verse: number }
@@ -33,7 +36,7 @@ export interface OpenClub { id: string; name: string; description: string; book:
 export interface Lesson { id: string; title: string; body: string; video: string; done: boolean }
 export interface Course {
   id: string; title: string; description: string; detail: string; occupied: number; capacity: number | null;
-  enrolled: boolean; lessons: Lesson[];
+  enrolled: boolean; lessons: Lesson[]; cover: string | null; start: string | null;
 }
 export interface Message { id: string; title: string; body: string; date: string; read: boolean }
 export interface MissionDay { date: string; done: boolean; reflection?: string | null }
@@ -49,6 +52,9 @@ export interface AppState {
   openClubs: OpenClub[];
   courses: Course[];
   events: AppEvent[];
+  banners: Banner[];
+  /** Link da lojinha. Sem ele, nada de compra aparece. */
+  store: string | null;
   messages: Message[];
   missions: MissionDay[];
   /** Dias em que compartilhou um versículo (missão "Espalhe a Palavra"). */

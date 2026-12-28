@@ -1,6 +1,7 @@
 import mysql from 'mysql2/promise';
 import schemaSql from '../../database/schema.sql?raw';
 import { BOOKS } from './bible-books';
+import { PONTOS } from './pontos';
 import { DIAS_DO_PLANO, leituraDoDia } from './plano';
 
 /**
@@ -18,7 +19,7 @@ const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
  * Aumente a cada mudança no schema.sql. O arquivo inteiro roda de novo: tabela
  * nova entra sozinha; coluna nova em tabela existente exige ALTER em `migrate`.
  */
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 
 let pool: mysql.Pool | null = null;
 let ready: Promise<void> | null = null;
@@ -62,6 +63,15 @@ async function migrate(): Promise<void> {
 
     const statements = schemaSql.replace(/^\s*--.*$/gm, '').split(/;\s*(?:\n|$)/).map((sql) => sql.trim()).filter(Boolean);
     for (const sql of statements) await connection.query(sql);
+    const anterior = Number(rows[0]?.version ?? 0);
+    const [coluna] = await connection.query<mysql.RowDataPacket[]>("SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'events' AND column_name = 'kind'");
+    if (!coluna.length) await connection.query("ALTER TABLE events ADD COLUMN kind ENUM('imersao','capacitacao','workshop','congresso') NULL COMMENT 'Formato; curso fica em courses' AFTER event_url");
+    // Pontos: quem já tinha história recebe pelos valores novos.
+    if (anterior > 0 && anterior < 4) {
+      await connection.query(`UPDATE points_ledger SET points = CASE WHEN source = 'perfect_week' THEN ${PONTOS.semanaPerfeita} WHEN ref_type = 'share' THEN ${PONTOS.espalhe} ELSE ${PONTOS.missao} END WHERE source = 'perfect_week' OR (source = 'daily_mission' AND ref_type IN ('mission','share'))`);
+      await connection.query("INSERT IGNORE INTO points_ledger (tenant_id, user_id, source, points, ref_type, ref_id) SELECT ua.tenant_id, ua.user_id, 'achievement', a.points, a.code, ua.occurrence_key FROM user_achievements ua JOIN achievements a ON a.id = ua.achievement_id WHERE a.code IN ('primeiro-mergulho','sequencia-7','sequencia-30','plano-metade','espalhe','plano-concluido')");
+      await connection.query('UPDATE users u SET u.total_points = (SELECT COALESCE(SUM(l.points), 0) FROM points_ledger l WHERE l.user_id = u.id) WHERE EXISTS (SELECT 1 FROM points_ledger l WHERE l.user_id = u.id)');
+    }
     // Catálogos que saem do código: livros da Bíblia e plano anual.
     await connection.query(
       "INSERT IGNORE INTO bible_books (version_id, book_order, code, name, testament, chapters) SELECT v.id, x.o, x.c, x.n, x.t, x.k FROM bible_versions v JOIN (" +

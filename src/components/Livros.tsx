@@ -11,9 +11,6 @@ export type Agir = (acao: string, dados?: Record<string, unknown>) => Promise<an
 
 export const STATUSES: BookStatus[] = ['Na fila', 'Em jornada', 'Concluído', 'Pausado'];
 const parte = (b: Book) => `${Math.min(100, (b.currentPage / b.totalPages) * 100)}%`;
-/** Busca do livro na Amazon, pelo ISBN quando há. */
-export const ondeComprar = ({ title, author = '', isbn = '' }: { title: string; author?: string; isbn?: string }) => `https://www.amazon.com.br/s?i=stripbooks&k=${encodeURIComponent(isbn || `${title} ${author}`.trim())}`;
-
 /** Páginas por dia de leitura neste livro, nos últimos 30 dias em que leu. */
 const ritmoDe = (state: AppState, livro: Book) => {
   const dias = new Map<string, number>();
@@ -164,7 +161,7 @@ export function BookDetail({ state, bookId, agir, onBack, onEdit }: { state: App
             <span className="sr">Status</span>
             <select value={livro.status} onChange={(e) => agir('livroStatus', { livro: livro.id, status: e.target.value })}>{STATUSES.map((s) => <option key={s}>{s}</option>)}</select>
           </label>
-          {livro.status !== 'Concluído' && <a className="btn-ghost" href={ondeComprar(livro)} target="_blank" rel="noopener noreferrer">Comprar</a>}
+          {state.store && livro.status !== 'Concluído' && <a className="btn-ghost" href={state.store} target="_blank" rel="noopener noreferrer">Lojinha</a>}
         </div>
         {livro.status === 'Concluído' && (
           <div className="avaliar" role="group" aria-label="Sua nota">

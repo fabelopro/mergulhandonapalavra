@@ -4,7 +4,7 @@ import { api } from '../lib/api';
 import { reduzirImagem } from '../lib/imagem';
 import { baixarAgenda } from '../lib/agenda';
 import { hojeIso } from '../lib/datas';
-import { levelOf } from '../lib/store';
+import { nivelDe } from '../lib/pontos';
 import { Helmet, Icone } from './brand';
 import type { Agir } from './Livros';
 import { Rosca } from './Rosca';
@@ -130,7 +130,7 @@ export function Profile({ state, demo, agir, onBack, onLogout }: { state: AppSta
   return (
     <>
       <header className="topo"><h1 className="screen">Meu perfil</h1><button className="icone" onClick={onBack} aria-label="Fechar"><Icone nome="fecha" /></button></header>
-      <FotoNoEscafandro user={state.user} agir={agir} level={levelOf(state.points)} />
+      <FotoNoEscafandro user={state.user} agir={agir} level={nivelDe(state.points).n} />
       <Numeros state={state} />
       {!demo && state.user.role !== 'aluno' && <Rede master={state.user.role === 'master'} />}
       <form onSubmit={async (e) => { e.preventDefault(); setSalvo(Boolean(await agir('perfilSalvar', { nome: String(new FormData(e.currentTarget).get('nome')).trim() }))); }} onChange={() => setSalvo(false)}>

@@ -117,3 +117,18 @@ a.btn-ghost { display: inline-flex; align-items: center; justify-content: center
 .sugestoes h2 { width: 100%; margin: 0; }
 .sugestoes .btn-ghost { flex-direction: column; align-items: flex-start; gap: 2px; padding: 12px 18px; font-size: 16px; }
 .sugestoes small { color: var(--muted); font-weight: 400; font-size: 14px; }
+
+.formatos { display: grid; gap: 10px; }
+.formatos button { display: block; width: 100%; padding: 16px 18px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); color: var(--text); font: inherit; text-align: left; }
+.formatos button:hover { border-color: var(--action); }
+.formatos strong { display: block; font-family: var(--font-serif); font-size: 20px; font-weight: 600; }
+.formatos small { color: var(--muted); font-size: 14px; }
+.campo-imagem img { display: block; width: 100%; aspect-ratio: 16 / 7; object-fit: cover; margin-bottom: 10px; border-radius: 14px; background: var(--surface-2); }
+.campo-imagem small { display: block; margin-top: 8px; line-height: 1.45; }
+.banners-lista { list-style: none; margin: 0 0 40px; padding: 0; display: grid; gap: 18px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
+.banners-lista button { width: 100%; padding: 0; border: 1px solid var(--border); border-radius: 18px; overflow: hidden; background: var(--surface); color: inherit; font: inherit; font-weight: 600; text-align: left; }
+.banners-lista button:hover { border-color: var(--action); }
+.banners-lista img { display: block; width: 100%; aspect-ratio: 16 / 7; object-fit: cover; }
+.banners-lista span { display: block; padding: 14px 16px; }
+.banners-lista small { display: block; margin-top: 3px; color: var(--muted); font-weight: 400; font-size: 14px; }
+.lojinha { max-width: 520px; }

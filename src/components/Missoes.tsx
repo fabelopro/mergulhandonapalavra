@@ -3,7 +3,7 @@ import type { AppState } from '../lib/tipos';
 import { formatarDia, hojeIso, inicioDaSemana, somarDias } from '../lib/datas';
 import { DIAS_DO_PLANO, leituraDoDia, nomeDoTrecho } from '../lib/plano';
 import { versoDoDia } from '../lib/versiculos';
-import { levelOf } from '../lib/store';
+import { nivelDe, PONTOS, sequencia } from '../lib/pontos';
 import { PartilharVersiculo, type Destino } from './Biblia';
 import { Calendario } from './Calendario';
 import { metaDeHoje, type Agir } from './Livros';
@@ -23,7 +23,7 @@ export function MissaoDeHoje({ state, agir, onMission, comReflexao = false }: { 
       <blockquote>{verso.text}</blockquote>
       <div className="linha">
         <cite>{verso.reference}</cite>
-        {feita ? <span className="done-tag"><Icone nome="certo" tamanho={18} /> Missão feita</span> : <button className="btn-ouro" onClick={onMission}>Li hoje <b>+1</b></button>}
+        {feita ? <span className="done-tag"><Icone nome="certo" tamanho={18} /> Missão feita</span> : <button className="btn-ouro" onClick={onMission}>Li hoje <b>+{PONTOS.missao}</b></button>}
       </div>
       {feita && comReflexao && (
         <form className="reflexao" onSubmit={async (e) => { e.preventDefault(); await agir('missaoReflexao', { dia: hoje, texto }); }}>
@@ -34,7 +34,7 @@ export function MissaoDeHoje({ state, agir, onMission, comReflexao = false }: { 
       {feita && (
         <div className={`espalhe${espalhou ? ' feito' : ''}`}>
           <h3>Espalhe a Palavra</h3>
-          {espalhou ? <button className="btn-subtle" onClick={() => setCartao(true)}><Icone nome="certo" tamanho={18} /> Compartilhado</button> : <button className="btn-ouro" onClick={() => setCartao(true)}>Compartilhar <b>+1</b></button>}
+          {espalhou ? <button className="btn-subtle" onClick={() => setCartao(true)}><Icone nome="certo" tamanho={18} /> Compartilhado</button> : <button className="btn-ouro" onClick={() => setCartao(true)}>Compartilhar <b>+{PONTOS.espalhe}</b></button>}
         </div>
       )}
       {cartao && <PartilharVersiculo v={{ book: verso.livro, chapter: verso.capitulo, verse: verso.versiculo, text: verso.text }} agir={agir} aoFechar={() => setCartao(false)} />}
@@ -119,8 +119,10 @@ export function PlanoAnual({ state, agir, onLer, onBack }: { state: AppState; ag
   );
 }
 
-export function Missions({ state, agir, onMission, onLer, onPlano }: { state: AppState; agir: Agir; onMission: () => void; onLer: (d: Destino) => void; onPlano: () => void }) {
+export function Missions({ state, agir, onMission, onLer, onPlano, onBack }: { onBack: () => void; state: AppState; agir: Agir; onMission: () => void; onLer: (d: Destino) => void; onPlano: () => void }) {
   const hoje = hojeIso();
+  const nivel = nivelDe(state.points);
+  const seq = sequencia(state.missions.map((m) => m.date), hoje);
   const segunda = inicioDaSemana(hoje);
   const feitos = new Set(state.missions.map((m) => m.date));
   const passadas = state.missions.filter((m) => m.date < hoje).sort((a, b) => b.date.localeCompare(a.date));
@@ -135,13 +137,24 @@ export function Missions({ state, agir, onMission, onLer, onPlano }: { state: Ap
   const conquistas = [...state.achievements].sort((a, b) => Number(b.unlocked) - Number(a.unlocked) || b.progress / b.target - a.progress / a.target);
   return (
     <>
-      <h1 className="screen">Missões</h1>
+      <header className="topo barra"><button className="icone" onClick={onBack} aria-label="Voltar para o Início"><Icone nome="volta" /></button><span className="icone" /></header>
+      <section className="jogo">
+        <h1>Missões</h1>
+        <p className="jogo-nivel"><span>Nível {nivel.n}</span><b>{nivel.nome}</b></p>
+        <div className="bar" aria-hidden="true"><i style={{ width: `${(nivel.feito / nivel.total) * 100}%` }} /></div>
+        <p className="jogo-falta">Faltam {(nivel.total - nivel.feito).toLocaleString('pt-BR')} pontos para o nível {nivel.n + 1}</p>
+        <dl className="trio">
+          <div><dt>Dias seguidos</dt><dd>{seq.atual}</dd></div>
+          <div><dt>Fôlego reserva</dt><dd>{seq.reservas}/2</dd></div>
+          <div><dt>Pontos</dt><dd>{state.points.toLocaleString('pt-BR')}</dd></div>
+        </dl>
+      </section>
       <MissaoDeHoje state={state} agir={agir} onMission={onMission} comReflexao />
 
       {ultima && (
         <p className="ultima">
           <span className="capitular">{formatarDia(ultima.date)}</span>
-          {ultima.done ? <span className="done-tag"><Icone nome="certo" tamanho={18} /> +1</span> : <span className="muted">Não feita</span>}
+          {ultima.done ? <span className="done-tag"><Icone nome="certo" tamanho={18} /> +{PONTOS.missao}</span> : <span className="muted">Não feita</span>}
         </p>
       )}
       {reflexoes.length > 0 && (
@@ -158,13 +171,9 @@ export function Missions({ state, agir, onMission, onLer, onPlano }: { state: Ap
           <p><b>{feito}</b>{total && `/${total}`}<small>{state.goal.kind === 'pages' ? 'páginas hoje' : 'por dia'}</small></p>
           <div className="bar" aria-hidden="true"><i style={{ width: `${parte * 100}%` }} /></div>
         </div>
-        <div className="semana">
+        <div className="semana inteira">
           <p>Semana <span className="num">{naSemana.filter((d) => feitos.has(d)).length}/7</span></p>
           <ol aria-hidden="true">{naSemana.map((d, i) => <li key={d} className={feitos.has(d) ? 'feito' : d === hoje ? 'hoje' : ''}>{'STQQSSD'[i]}</li>)}</ol>
-        </div>
-        <div className="semana">
-          <p>Nível {levelOf(state.points)} <span className="num">{state.points % 50}/50</span></p>
-          <div className="bar" aria-hidden="true"><i style={{ width: `${((state.points % 50) / 50) * 100}%` }} /></div>
         </div>
         {state.yearGoal && (
           <div className="semana inteira">
@@ -188,6 +197,19 @@ export function Missions({ state, agir, onMission, onLer, onPlano }: { state: Ap
           </ul>
         </section>
       )}
+
+      <details className="convite regras"><summary>Como os pontos funcionam</summary>
+        <ul>
+          <li><span>Missão do dia</span><b>+{PONTOS.missao}</b></li>
+          <li><span>Meta de leitura do dia</span><b>+{PONTOS.meta}</b></li>
+          <li><span>Espalhe a Palavra, uma vez por dia</span><b>+{PONTOS.espalhe}</b></li>
+          <li><span>Plano da Bíblia, uma vez por dia</span><b>+{PONTOS.plano}</b></li>
+          <li><span>Semana perfeita, sete missões de segunda a domingo</span><b>+{PONTOS.semanaPerfeita}</b></li>
+          <li><span>Meta da turma na semana</span><b>+{PONTOS.turma}</b></li>
+          <li><span>Livro terminado</span><b>+50</b></li>
+        </ul>
+        <p>A cada 7 dias seguidos você ganha um fôlego reserva. Se perder um dia, ele segura a sequência. Dá para guardar dois.</p>
+      </details>
     </>
   );
 }

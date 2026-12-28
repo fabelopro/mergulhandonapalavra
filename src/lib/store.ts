@@ -1,4 +1,5 @@
 import { hojeIso, somarDias } from './datas';
+import { PONTOS } from './pontos';
 import type { AppState, BookStatus } from './tipos';
 
 /**
@@ -8,26 +9,25 @@ import type { AppState, BookStatus } from './tipos';
 
 const KEY = 'mergulhando-demo-v3';
 export const SESSION_KEY = 'mergulhando-sessao-v1';
-export const levelOf = (points: number): number => Math.floor(points / 50) + 1;
 
 function seedState(): AppState {
   const hoje = hojeIso();
   return {
     user: { name: 'Fabio', photo: null, crop: null, role: 'aluno' },
-    points: 2,
+    points: 20,
     goal: { kind: 'pages', value: 20, todayPages: 10, todayMinutes: 0 },
     books: [{
       id: 'vida-intelectual', title: 'A vida intelectual: seu espírito, suas condições, seus métodos', author: 'Antonin-Dalmace Sertillanges',
       isbn: '9788594090195', totalPages: 217, currentPage: 50, status: 'Em jornada', rating: 5, startedAt: somarDias(hoje, -1), notes: [], cover: null, finishedAt: null,
     }],
     clubs: [
-      { id: 'clube-celula', name: 'Clube da célula', book: 'Célula forte', cadence: 'Segundas · online', occupied: 1, capacity: null, members: [{ name: 'Fabio', photo: null, crop: null }], next: null },
-      { id: 'clube-negocios', name: 'Clube de negócios', book: 'Estratégia e gestão', cadence: 'Quinzenal · híbrido', occupied: 1, capacity: 20, members: [{ name: 'Fabio', photo: null, crop: null }], next: null },
+      { id: 'clube-celula', name: 'Clube da célula', book: 'Célula forte', cadence: 'Segundas · online', occupied: 1, capacity: null, members: [{ name: 'Fabio', photo: null, crop: null }], next: null, week: null },
+      { id: 'clube-negocios', name: 'Clube de negócios', book: 'Estratégia e gestão', cadence: 'Quinzenal · híbrido', occupied: 1, capacity: 20, members: [{ name: 'Fabio', photo: null, crop: null }], next: null, week: null },
     ],
     openClubs: [],
     courses: [],
     messages: [],
-    events: [], shares: [], achievements: [], celebrate: [], plan: { start: null, done: [] }, marks: [], yearGoal: 12, reminder: null, mail: { on: false, verified: false },
+    events: [], banners: [], store: null, shares: [], achievements: [], celebrate: [], plan: { start: null, done: [] }, marks: [], yearGoal: 12, reminder: null, mail: { on: false, verified: false },
     missions: [{ date: somarDias(hoje, -2), done: true }, { date: somarDias(hoje, -1), done: true }],
     bible: { book: 'PSA', chapter: 1 },
     theme: 'light',
@@ -57,7 +57,7 @@ export function aplicarLocal(s: AppState, acao: string, d: Dados): { estado: App
   const hoje = hojeIso();
   switch (acao) {
     case 'missaoConcluir':
-      return ok(s.missions.some((m) => m.date === hoje) ? s : { ...s, points: s.points + 1, missions: [...s.missions, { date: hoje, done: true }] });
+      return ok(s.missions.some((m) => m.date === hoje) ? s : { ...s, points: s.points + PONTOS.missao, missions: [...s.missions, { date: hoje, done: true }] });
     case 'livroAdicionar': {
       const id = `livro-${Date.now()}`;
       return ok({ ...s, books: [{ id, title: d.titulo, author: d.autor, isbn: d.isbn, totalPages: d.paginas, currentPage: d.status === 'Concluído' ? d.paginas : (d.pagina ?? 0), status: d.status, rating: null, startedAt: d.status === 'Na fila' ? null : hoje, notes: [], cover: null, finishedAt: d.status === 'Concluído' ? hoje : null }, ...s.books] }, { novo: id });
@@ -81,7 +81,7 @@ export function aplicarLocal(s: AppState, acao: string, d: Dados): { estado: App
     case 'planoComecar': return ok({ ...s, plan: { start: d.inicio, done: [] } });
     case 'planoMarcar': return ok({ ...s, plan: { ...s.plan, done: d.lido === false ? s.plan.done.filter((n) => n !== d.dia) : [...s.plan.done, d.dia] } });
     case 'missaoReflexao': return ok({ ...s, missions: s.missions.map((m) => (m.date === d.dia ? { ...m, reflection: d.texto || null } : m)) });
-    case 'versiculoCompartilhar': return ok(s.shares.includes(hoje) ? s : { ...s, points: s.points + 1, shares: [...s.shares, hoje] });
+    case 'versiculoCompartilhar': return ok(s.shares.includes(hoje) ? s : { ...s, points: s.points + PONTOS.espalhe, shares: [...s.shares, hoje] });
     case 'celebrado': return ok({ ...s, celebrate: [] });
     case 'versiculoDestacar':
     case 'versiculoAnotar': {

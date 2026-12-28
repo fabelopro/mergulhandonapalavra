@@ -7,6 +7,8 @@ import { lerIsbn } from '../lib/isbn';
 import { versoDoDia } from '../lib/versiculos';
 import { acoesDoClube, encontro, lerJson, urlDaFoto } from './clube';
 import { conferirConquistas, creditar } from './conquistas';
+import { lerJpeg } from './imagens';
+import { META_DA_TURMA, PONTOS, TURMA_MINIMA } from '../lib/pontos';
 import { entrarNoClube, type Usuario } from './conta';
 import { correioLigado } from './correio';
 import { acoesDeLembrete } from './lembretes';
@@ -25,21 +27,21 @@ export const encontroDoClube = (c: { cadence?: string; weekday?: number | null; 
 /** Evento aberto para a pessoa. Parâmetros: igreja e papel. */
 const EVENTO_ABERTO = "v.status = 'open' AND (v.church_id IS NULL OR v.church_id = ? OR ? = 'master')";
 
-/** Clube que o líder abriu para a igreja. Parâmetros: igreja e papel da pessoa. */
-export const CLUBE_ABERTO = "c.status = 'open' AND c.is_private = 0 AND (c.church_id IS NULL OR c.church_id = ? OR ? = 'master')";
+/** Clube que o líder abriu para a igreja; o master alcança todos. Parâmetros: igreja e papel da pessoa. */
+export const CLUBE_ABERTO = "c.status = 'open' AND ((c.is_private = 0 AND (c.church_id IS NULL OR c.church_id = ?)) OR ? = 'master')";
 
 
 export async function estadoDoAluno(u: Usuario): Promise<AppState> {
   const hoje = hojeIso();
   // Antes do resto: pode creditar pontos.
   const conquistas = await conferirConquistas(u);
-  const [conta, livros, notas, metas, lido, missoes, clubes, abertos, membros, cursos, aulas, mensagens, ajustes, leituras, encontros, eventos, plano, destaques, notasBiblicas, partilhas] = await Promise.all([
+  const [conta, livros, notas, metas, lido, missoes, clubes, abertos, membros, cursos, aulas, mensagens, ajustes, leituras, encontros, eventos, plano, destaques, notasBiblicas, partilhas, banners, loja, semanas] = await Promise.all([
     db.uma('SELECT u.name, u.email, u.role, u.total_points, u.avatar_crop, u.email_verified_at, c.name AS igreja, c.city, UNIX_TIMESTAMP(p.updated_at) AS foto FROM users u LEFT JOIN churches c ON c.id = u.church_id LEFT JOIN user_photos p ON p.user_id = u.id WHERE u.id = ?', [u.id]),
     db.linhas('SELECT b.*, UNIX_TIMESTAMP(c.updated_at) AS capa FROM user_books b LEFT JOIN book_covers c ON c.user_book_id = b.id WHERE b.user_id = ? ORDER BY b.updated_at DESC, b.id DESC', [u.id]),
     db.linhas('SELECT id, user_book_id, page, body, DATE(CONVERT_TZ(created_at, "+00:00", "-03:00")) AS dia FROM book_notes WHERE user_id = ? ORDER BY id', [u.id]),
     db.uma('SELECT goal_type, goal_value FROM daily_goals WHERE user_id = ? AND effective_from <= ? ORDER BY effective_from DESC LIMIT 1', [u.id, hoje]),
     db.uma('SELECT COALESCE(SUM(pages_read), 0) AS paginas, COALESCE(SUM(minutes), 0) AS minutos FROM reading_logs WHERE user_id = ? AND logged_on = ?', [u.id, hoje]),
-    db.linhas('SELECT m.mission_date AS dia, c.reflection FROM mission_completions c JOIN daily_missions m ON m.id = c.mission_id WHERE c.user_id = ? ORDER BY m.mission_date DESC LIMIT 60', [u.id]),
+    db.linhas('SELECT m.mission_date AS dia, c.reflection FROM mission_completions c JOIN daily_missions m ON m.id = c.mission_id WHERE c.user_id = ? ORDER BY m.mission_date DESC LIMIT 400', [u.id]),
     db.linhas("SELECT c.* FROM club_members m JOIN clubs c ON c.id = m.club_id WHERE m.user_id = ? AND m.status = 'active' AND c.status <> 'archived' ORDER BY c.name", [u.id]),
     db.linhas(
       `SELECT c.*, (SELECT COUNT(*) FROM club_members m WHERE m.club_id = c.id AND m.status = 'active') AS ocupadas FROM clubs c
@@ -74,6 +76,9 @@ export async function estadoDoAluno(u: Usuario): Promise<AppState> {
     db.linhas('SELECT b.code, h.chapter, h.verse_start AS verse, h.color_token AS cor FROM bible_highlights h JOIN bible_books b ON b.id = h.book_id WHERE h.user_id = ? ORDER BY h.id DESC LIMIT 3000', [u.id]),
     db.linhas('SELECT b.code, n.chapter, n.verse_start AS verse, n.body FROM bible_notes n JOIN bible_books b ON b.id = n.book_id WHERE n.user_id = ? ORDER BY n.id DESC LIMIT 3000', [u.id]),
     db.linhas('SELECT DISTINCT shared_on AS dia FROM verse_shares WHERE user_id = ? AND shared_on >= ?', [u.id, somarDias(hoje, -60)]),
+    db.linhas("SELECT * FROM banners WHERE tenant_id = ? AND is_active = 1 AND (church_id IS NULL OR church_id = ? OR ? = 'master') AND (starts_on IS NULL OR starts_on <= ?) AND (ends_on IS NULL OR ends_on >= ?) ORDER BY sort_order, id DESC LIMIT 8", [u.tenant, u.igreja, u.papel, hoje, hoje]),
+    db.uma("SELECT setting_value AS v FROM app_settings WHERE tenant_id = ? AND setting_key = 'loja'", [u.tenant]),
+    db.linhas("SELECT m.club_id, COUNT(*) AS feitas FROM club_members eu JOIN club_members m ON m.club_id = eu.club_id AND m.status = 'active' JOIN mission_completions c ON c.user_id = m.user_id JOIN daily_missions d ON d.id = c.mission_id AND d.mission_date >= ? WHERE eu.user_id = ? AND eu.status = 'active' GROUP BY m.club_id", [inicioDaSemana(hoje), u.id]),
   ]);
   const marcas = new Map<string, VerseMark>();
   for (const m of [...destaques, ...notasBiblicas]) {
@@ -96,9 +101,11 @@ export async function estadoDoAluno(u: Usuario): Promise<AppState> {
     clubs: clubes.map((c) => {
       const turma = membros.filter((m) => m.club_id === c.id).map((m) => ({ name: m.name as string, photo: urlDaFoto(m.id, m.foto), crop: lerJson(m.avatar_crop) as Crop | null }));
       const proximo = encontros.find((e) => e.club_id === c.id);
-      return { id: String(c.id), name: c.name, book: c.book_title ?? '', cadence: encontroDoClube(c), occupied: turma.length, capacity: c.capacity, members: turma, next: proximo ? encontro(proximo) : null };
+      return { id: String(c.id), name: c.name, book: c.book_title ?? '', cadence: encontroDoClube(c), occupied: turma.length, capacity: c.capacity, members: turma, next: proximo ? encontro(proximo) : null, week: turma.length >= TURMA_MINIMA ? { done: Number(semanas.find((x) => x.club_id === c.id)?.feitas ?? 0), target: turma.length * META_DA_TURMA } : null };
     }),
-    events: eventos.map((v) => ({ id: String(v.id), title: v.title, description: v.description ?? '', start: utcParaLocal(v.starts_at), end: v.ends_at ? utcParaLocal(v.ends_at) : null, place: v.location ?? '', url: v.vou ? (v.event_url ?? '') : '', occupied: v.ocupadas, capacity: v.capacity, going: Boolean(v.vou) })),
+    banners: banners.map((b) => ({ id: String(b.id), title: b.title, image: b.image_url, target: b.target_kind, ref: b.target_ref ?? '' })),
+    store: loja?.v ?? null,
+    events: eventos.map((v) => ({ id: String(v.id), kind: v.kind, cover: v.cover_url, title: v.title, description: v.description ?? '', start: utcParaLocal(v.starts_at), end: v.ends_at ? utcParaLocal(v.ends_at) : null, place: v.location ?? '', url: v.vou ? (v.event_url ?? '') : '', occupied: v.ocupadas, capacity: v.capacity, going: Boolean(v.vou) })),
     shares: partilhas.map((p) => p.dia),
     achievements: conquistas.lista,
     celebrate: conquistas.celebrar,
@@ -109,7 +116,7 @@ export async function estadoDoAluno(u: Usuario): Promise<AppState> {
     mail: { on: correioLigado(), verified: Boolean(conta!.email_verified_at) },
     openClubs: abertos.map((c) => ({ id: String(c.id), name: c.name, description: c.description ?? '', book: c.book_title ?? '', cadence: encontroDoClube(c), occupied: c.ocupadas, capacity: c.capacity })),
     courses: cursos.map((c) => ({
-      id: String(c.id), title: c.title, description: c.description ?? '', occupied: c.ocupadas, capacity: c.capacity, enrolled: Boolean(c.inscrito),
+      id: String(c.id), title: c.title, description: c.description ?? '', occupied: c.ocupadas, capacity: c.capacity, enrolled: Boolean(c.inscrito), cover: c.cover_url, start: c.starts_at?.slice(0, 10) ?? null,
       detail: [c.starts_at ? `Começa em ${c.starts_at.slice(8, 10)}/${c.starts_at.slice(5, 7)}` : null, c.format ? FORMATOS[c.format] : null].filter(Boolean).join(' · '),
       lessons: aulas.filter((a) => a.course_id === c.id).map((a) => ({ id: String(a.id), title: a.title, body: a.body ?? '', video: a.video_url ?? '', done: Boolean(a.feita) })),
     })),
@@ -121,16 +128,22 @@ export async function estadoDoAluno(u: Usuario): Promise<AppState> {
   };
 }
 
+/** Quando a turma bate a meta da semana, quem fez ao menos uma missão ganha. Uma vez por semana, mesmo em vários clubes. */
+async function conferirTurmas(u: Usuario, segunda: string) {
+  const turmas = await db.linhas(
+    `SELECT m.club_id, COUNT(DISTINCT m.user_id) AS pessoas, COUNT(c.id) AS feitas FROM club_members eu JOIN clubs k ON k.id = eu.club_id AND k.status <> 'archived' JOIN club_members m ON m.club_id = eu.club_id AND m.status = 'active'
+     LEFT JOIN (mission_completions c JOIN daily_missions d ON d.id = c.mission_id AND d.mission_date >= ?) ON c.user_id = m.user_id WHERE eu.user_id = ? AND eu.status = 'active' GROUP BY m.club_id`,
+    [segunda, u.id],
+  );
+  for (const t of turmas) {
+    if (t.pessoas < TURMA_MINIMA || t.feitas < t.pessoas * META_DA_TURMA) continue;
+    const quem = await db.linhas("SELECT DISTINCT m.user_id AS id FROM club_members m JOIN mission_completions c ON c.user_id = m.user_id JOIN daily_missions d ON d.id = c.mission_id AND d.mission_date >= ? WHERE m.club_id = ? AND m.status = 'active'", [segunda, t.club_id]);
+    for (const p of quem) await transacao((tx) => creditar(tx, { ...u, id: p.id }, 'manual', PONTOS.turma, 'turma', segunda));
+  }
+}
+
 const salvarAjuste = (u: Usuario, chave: string, valor: unknown) =>
   db.gravar('INSERT INTO user_settings (tenant_id, user_id, setting_key, setting_value) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)', [u.tenant, u.id, chave, JSON.stringify(valor)]);
-
-/** Só aceita JPEG de verdade, já reduzido pelo app. */
-function lerJpeg(valor: unknown): Buffer {
-  const [, base64] = String(valor ?? '').match(/^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/) ?? [];
-  const imagem = Buffer.from(base64 ?? '', 'base64');
-  if (imagem.length < 100 || imagem.length > 760_000 || imagem.readUIntBE(0, 3) !== 0xffd8ff) throw new Erro('Foto inválida. Tente outra imagem.');
-  return imagem;
-}
 
 function lerCrop(valor: unknown): string {
   const c = (valor ?? {}) as Record<string, unknown>;
@@ -249,10 +262,11 @@ export const acoesDoAluno: Record<string, (dados: Dados, u: Usuario) => Promise<
       const missao = (await tx.uma('SELECT id FROM daily_missions WHERE tenant_id = ? AND mission_date = ?', [u.tenant, hoje]))!;
       const feita = await tx.gravar('INSERT IGNORE INTO mission_completions (tenant_id, user_id, mission_id) VALUES (?, ?, ?)', [u.tenant, u.id, missao.id]);
       if (!feita.afetadas) return;
-      await creditar(tx, u, 'daily_mission', 1, 'mission', hoje);
+      await creditar(tx, u, 'daily_mission', PONTOS.missao, 'mission', hoje);
       const semana = (await tx.uma('SELECT COUNT(*) AS total FROM mission_completions c JOIN daily_missions m ON m.id = c.mission_id WHERE c.user_id = ? AND m.mission_date BETWEEN ? AND ?', [u.id, segunda, somarDias(segunda, 6)]))!;
-      if (semana.total >= 7) await creditar(tx, u, 'perfect_week', 10, 'week', segunda);
+      if (semana.total >= 7) await creditar(tx, u, 'perfect_week', PONTOS.semanaPerfeita, 'week', segunda);
     });
+    await conferirTurmas(u, segunda);
   },
 
   /** Só a própria pessoa vê. */
@@ -269,7 +283,7 @@ export const acoesDoAluno: Record<string, (dados: Dados, u: Usuario) => Promise<
     const hoje = hojeIso();
     await transacao(async (tx) => {
       await tx.gravar('INSERT IGNORE INTO verse_shares (tenant_id, user_id, shared_on, book_code, chapter, verse) VALUES (?, ?, ?, ?, ?, ?)', [u.tenant, u.id, hoje, v.codigo, v.capitulo, v.versiculo]);
-      await creditar(tx, u, 'daily_mission', 1, 'share', hoje);
+      await creditar(tx, u, 'daily_mission', PONTOS.espalhe, 'share', hoje);
     });
   },
 
@@ -290,7 +304,13 @@ export const acoesDoAluno: Record<string, (dados: Dados, u: Usuario) => Promise<
     if (!ajuste?.inicio) throw new Erro('Comece o plano antes de marcar.');
     const ano = Number(ajuste.inicio.slice(0, 4));
     if (dados.lido === false) await db.gravar('DELETE FROM user_plan_checks WHERE user_id = ? AND plan_year = ? AND day_number = ?', [u.id, ano, dia]);
-    else await db.gravar('INSERT IGNORE INTO user_plan_checks (tenant_id, user_id, plan_year, day_number) VALUES (?, ?, ?, ?)', [u.tenant, u.id, ano, dia]);
+    else {
+      await transacao(async (tx) => {
+        await tx.gravar('INSERT IGNORE INTO user_plan_checks (tenant_id, user_id, plan_year, day_number) VALUES (?, ?, ?, ?)', [u.tenant, u.id, ano, dia]);
+        // Pontos por dia em que leu, não por dia marcado: recuperar dez de uma vez vale uma vez.
+        await creditar(tx, u, 'daily_mission', PONTOS.plano, 'plan', hojeIso());
+      });
+    }
   },
 
   async versiculoDestacar(dados, u) {
@@ -377,7 +397,7 @@ export const acoesDoAluno: Record<string, (dados: Dados, u: Usuario) => Promise<
         const missao = (await tx.uma('SELECT id FROM daily_missions WHERE tenant_id = ? AND mission_date = ?', [u.tenant, data]))!;
         missoes += (await tx.gravar('INSERT IGNORE INTO mission_completions (tenant_id, user_id, mission_id, completed_at) VALUES (?, ?, ?, ?)', [u.tenant, u.id, missao.id, `${data} 12:00:00`])).afetadas;
         if (m.reflexao) await tx.gravar('UPDATE mission_completions SET reflection = COALESCE(reflection, ?) WHERE user_id = ? AND mission_id = ?', [String(m.reflexao).slice(0, 5000), u.id, missao.id]);
-        await creditar(tx, u, 'daily_mission', 1, 'mission', data);
+        await creditar(tx, u, 'daily_mission', PONTOS.missao, 'mission', data);
       }
       return { livros: pacote.livros.length, notas, missoes };
     });

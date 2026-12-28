@@ -1,36 +1,19 @@
 import { createHash } from 'node:crypto';
 import { db, transacao, type Consulta } from '../lib/db';
-import { hojeIso, inicioDaSemana, somarDias } from '../lib/datas';
+import { hojeIso, inicioDaSemana } from '../lib/datas';
+import { nivelDe, semanasPerfeitas, sequencia } from '../lib/pontos';
 import type { Achievement, Celebration } from '../lib/tipos';
 import type { Usuario } from './conta';
 
 /**
  * Conquistas. As condições são conferidas aqui, depois de cada ação. Cada uma
- * credita pontos uma vez; "Livro concluído" credita por livro diferente. A meta
- * do dia conta todos os dias, mas só a primeira vale pontos: com 25 por dia ela
- * apagaria o peso da missão (+1) e da semana perfeita (10).
+ * credita pontos uma vez por ocorrência: a meta por dia, o livro concluído por
+ * livro diferente. Os valores estão em src/lib/pontos.ts e no catálogo.
  */
 
 export async function creditar(tx: Consulta, u: Usuario, origem: string, pontos: number, tipo: string, ref: string) {
   const credito = await tx.gravar('INSERT IGNORE INTO points_ledger (tenant_id, user_id, source, points, ref_type, ref_id) VALUES (?, ?, ?, ?, ?, ?)', [u.tenant, u.id, origem, pontos, tipo, ref]);
   if (credito.afetadas) await tx.gravar('UPDATE users SET total_points = (SELECT COALESCE(SUM(points), 0) FROM points_ledger WHERE user_id = ?) WHERE id = ?', [u.id, u.id]);
-}
-
-const nivelDe = (pontos: number) => Math.floor(pontos / 50) + 1;
-
-function sequencias(dias: string[]) {
-  const conjunto = new Set(dias);
-  const hoje = hojeIso();
-  let maior = 0;
-  for (const dia of conjunto) {
-    if (conjunto.has(somarDias(dia, -1))) continue;
-    let n = 1;
-    while (conjunto.has(somarDias(dia, n))) n += 1;
-    maior = Math.max(maior, n);
-  }
-  const semanas = new Map<string, number>();
-  for (const dia of conjunto) semanas.set(inicioDaSemana(dia), (semanas.get(inicioDaSemana(dia)) ?? 0) + 1);
-  return { maior, semanaAtual: semanas.get(inicioDaSemana(hoje)) ?? 0, perfeitas: [...semanas].filter(([, n]) => n >= 7).map(([s]) => s) };
 }
 
 async function medir(u: Usuario) {
@@ -63,19 +46,21 @@ async function medir(u: Usuario) {
     ),
     db.uma('SELECT total_points FROM users WHERE id = ?', [id]),
   ]);
-  const s = sequencias(missoes.map((m) => m.dia));
+  const dias = missoes.map((m) => m.dia as string);
+  const { maior } = sequencia(dias, hoje);
+  const semanaAtual = new Set(dias.filter((d) => d >= inicioDaSemana(hoje))).size;
   const lidoHoje = Number(meta?.tipo === 'minutes' ? meta.minutos : meta?.paginas ?? 0);
-  const nivel = nivelDe(conta!.total_points);
+  const nivel = nivelDe(conta!.total_points).n;
   const chaveDoLivro = (l: { title: string; isbn13: string | null }) => `l-${createHash('sha256').update(l.isbn13 ?? l.title.trim().toLowerCase()).digest('hex').slice(0, 20)}`;
   const contagem: Record<string, number> = {
     'primeira-sessao': n!.sessoes, 'tres-dias': n!.dias, 'cem-paginas': Number(n!.paginas), 'meta-diaria': lidoHoje >= (meta?.alvo ?? 20) ? 1 : 0, 'livro-concluido': concluidos.length, biblioteca: n!.livros, clube: n!.clubes,
-    discussao: n!.conversas, curso: n!.cursos, evento: n!.eventos, anotacoes: n!.notas, 'biblia-ano': n!.plano, 'primeiro-mergulho': missoes.length, 'semana-perfeita': s.semanaAtual, 'subiu-de-nivel': nivel > 1 ? 1 : 0,
-    'sequencia-7': s.maior, 'sequencia-30': s.maior, espalhe: n!.partilhas, 'plano-metade': n!.plano, 'plano-concluido': n!.plano,
+    discussao: n!.conversas, curso: n!.cursos, evento: n!.eventos, anotacoes: n!.notas, 'biblia-ano': n!.plano, 'primeiro-mergulho': missoes.length, 'semana-perfeita': semanaAtual, 'subiu-de-nivel': nivel > 1 ? 1 : 0,
+    'sequencia-7': maior, 'sequencia-30': maior, espalhe: n!.partilhas, 'plano-metade': n!.plano, 'plano-concluido': n!.plano,
   };
   // Conquistas que se repetem têm uma chave por ocorrência.
   const ocorrencias: Record<string, string[]> = {
     'meta-diaria': contagem['meta-diaria'] ? [hoje] : [], 'livro-concluido': [...new Set(concluidos.map((l) => chaveDoLivro(l as { title: string; isbn13: string | null })))],
-    'semana-perfeita': s.perfeitas, 'subiu-de-nivel': nivel > 1 ? [`nivel-${nivel}`] : [], 'plano-concluido': n!.plano >= 365 ? [`ano-${hoje.slice(0, 4)}`] : [],
+    'semana-perfeita': semanasPerfeitas(dias), 'subiu-de-nivel': nivel > 1 ? [`nivel-${nivel}`] : [], 'plano-concluido': n!.plano >= 365 ? [`ano-${hoje.slice(0, 4)}`] : [],
   };
   return { contagem, ocorrencias };
 }
@@ -99,7 +84,7 @@ export async function conferirConquistas(u: Usuario): Promise<{ lista: Achieveme
         mudou = true;
         await transacao(async (tx) => {
           const nova = await tx.gravar('INSERT IGNORE INTO user_achievements (tenant_id, user_id, achievement_id, occurrence_key) VALUES (?, ?, ?, ?)', [u.tenant, u.id, c.id, chave]);
-          if (nova.afetadas && c.points) await creditar(tx, u, 'achievement', c.points, c.code, c.code === 'meta-diaria' ? 'unica' : chave);
+          if (nova.afetadas && c.points) await creditar(tx, u, 'achievement', c.points, c.code, chave);
         });
       }
     }
@@ -108,7 +93,7 @@ export async function conferirConquistas(u: Usuario): Promise<{ lista: Achieveme
   }
   const [ganhas, pendentes] = await Promise.all([
     db.linhas('SELECT achievement_id, COUNT(*) AS vezes, DATE(CONVERT_TZ(MAX(unlocked_at), "+00:00", "-03:00")) AS dia FROM user_achievements WHERE user_id = ? GROUP BY achievement_id', [u.id]),
-    db.linhas('SELECT ua.id, ua.occurrence_key AS chave, a.code, a.name, a.points, a.description, (SELECT COALESCE(SUM(l.points), 0) FROM points_ledger l WHERE l.user_id = ua.user_id AND l.source = "achievement" AND l.ref_type = a.code AND l.ref_id = IF(a.code = "meta-diaria", "unica", ua.occurrence_key) AND (a.code <> "meta-diaria" OR l.created_at >= ua.unlocked_at - INTERVAL 1 MINUTE)) AS creditado FROM user_achievements ua JOIN achievements a ON a.id = ua.achievement_id WHERE ua.user_id = ? AND ua.celebrated_at IS NULL ORDER BY a.sort_order LIMIT 12', [u.id]),
+    db.linhas('SELECT ua.id, ua.occurrence_key AS chave, a.code, a.name, a.points, a.description, (SELECT COALESCE(SUM(l.points), 0) FROM points_ledger l WHERE l.user_id = ua.user_id AND l.source = "achievement" AND l.ref_type = a.code AND l.ref_id = ua.occurrence_key) AS creditado FROM user_achievements ua JOIN achievements a ON a.id = ua.achievement_id WHERE ua.user_id = ? AND ua.celebrated_at IS NULL ORDER BY a.sort_order LIMIT 12', [u.id]),
   ]);
   const porId = new Map(ganhas.map((g) => [g.achievement_id, g]));
   return {

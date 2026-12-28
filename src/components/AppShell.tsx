@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import '../styles/app.css';
-import { BookCover, Helmet, MESTRE } from './brand';
+import { BookCover, Helmet, Icone, MESTRE } from './brand';
 import { BoasVindas } from './BoasVindas';
 import { Biblia, type Destino } from './Biblia';
 import { Celebracao, montarFesta, type Festa } from './Celebracao';
-import { ClubesAbertos, ClubesSugeridos, ClubTab, MeusClubes, SalaDoClube, vagas } from './Clube';
+import { Banners, type Abrir } from './Banners';
+import { CarrosselDeClubes, ClubTab, SalaDoClube } from './Clube';
+import { EventosTab, vagas } from './Eventos';
 import { BookDetail, BookForm, Library, Sessions, type Agir } from './Livros';
 import { MissaoDeHoje, Missions, PlanoAnual } from './Missoes';
 import { Profile } from './Perfil';
-import { aplicarLocal, loadState, saveState, levelOf, SESSION_KEY } from '../lib/store';
+import { aplicarLocal, loadState, saveState, SESSION_KEY } from '../lib/store';
+import { nivelDe, sequencia } from '../lib/pontos';
 import type { AppState, Course } from '../lib/tipos';
 import { api, aplicarTema, temaSalvo } from '../lib/api';
 import { formatarDia, hojeIso } from '../lib/datas';
@@ -20,9 +23,10 @@ import { Conta } from './Conta';
  * roda em demonstração no aparelho (src/lib/store.ts). As telas são as mesmas.
  */
 
-type Tab = 'inicio' | 'biblia' | 'biblioteca' | 'clube' | 'missoes';
+type Tab = 'inicio' | 'biblia' | 'biblioteca' | 'clube' | 'eventos';
 type View =
-  | { kind: 'tab'; tab: Tab; destino?: Destino }
+  | { kind: 'tab'; tab: Tab; destino?: Destino; evento?: string }
+  | { kind: 'missoes' }
   | { kind: 'book'; id: string }
   | { kind: 'profile' }
   | { kind: 'find-book'; camera?: boolean }
@@ -38,8 +42,8 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'inicio', label: 'Início', icon: 'M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z' },
   { id: 'biblia', label: 'Bíblia', icon: 'M6 3h13v18H6zM6 3v18M10 8h5M10 12h5' },
   { id: 'biblioteca', label: 'Biblioteca', icon: 'M5 4v16M10 4v16M15 5l4 15' },
-  { id: 'clube', label: 'Clube', icon: 'M8 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5M16 11a3.5 3.5 0 1 0-1.6-6.6M17.5 15.2c2 .5 3.5 2.1 4 4.8' },
-  { id: 'missoes', label: 'Missões', icon: 'M12 3l2.5 5.3 5.5.7-4 4 1 5.7-5-2.8-5 2.8 1-5.7-4-4 5.5-.7z' },
+  { id: 'clube', label: 'Clubes', icon: 'M8 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5M16 11a3.5 3.5 0 1 0-1.6-6.6M17.5 15.2c2 .5 3.5 2.1 4 4.8' },
+  { id: 'eventos', label: 'Eventos', icon: 'M5 6h14v14H5zM5 10h14M9 3v4M15 3v4M12 12.6l.9 1.8 2 .3-1.5 1.4.4 2-1.8-1-1.8 1 .4-2-1.5-1.4 2-.3z' },
 ];
 
 export default function AppShell({ modo, convite, correio = false }: { modo: 'demo' | 'servidor'; convite?: string; correio?: boolean }) {
@@ -144,10 +148,13 @@ export default function AppShell({ modo, convite, correio = false }: { modo: 'de
 
   if (!state.welcomed) return <><BoasVindas state={state} agir={agir} onFim={(livro) => setView(livro ? { kind: 'find-book' } : { kind: 'tab', tab: 'inicio' })} />{aviso && <p className="toast" role="alert">{aviso}</p>}</>;
 
-  const tab: Tab = view.kind === 'tab' ? view.tab : ['book', 'find-book', 'add-book', 'edit-book', 'sessions'].includes(view.kind) ? 'biblioteca' : ['course', 'club'].includes(view.kind) ? 'clube' : view.kind === 'plano' ? 'missoes' : 'inicio';
+  const tab: Tab = view.kind === 'tab' ? view.tab : ['book', 'find-book', 'add-book', 'edit-book', 'sessions'].includes(view.kind) ? 'biblioteca' : view.kind === 'club' ? 'clube' : view.kind === 'course' ? 'eventos' : 'inicio';
   const go = (t: Tab) => { setView({ kind: 'tab', tab: t }); window.scrollTo(0, 0); };
 
   const ler = (destino: Destino) => { setView({ kind: 'tab', tab: 'biblia', destino }); window.scrollTo(0, 0); };
+
+  const missoes = () => { setView({ kind: 'missoes' }); window.scrollTo(0, 0); };
+  const abrirItem: Abrir = (tipo, id) => { setView(tipo === 'curso' ? { kind: 'course', id } : { kind: 'tab', tab: 'eventos', evento: id }); window.scrollTo(0, 0); };
 
   const completeMission = async () => {
     if (state.missions.some((m) => m.date === hojeIso())) return;
@@ -156,7 +163,7 @@ export default function AppShell({ modo, convite, correio = false }: { modo: 'de
   };
 
   return (
-    <div className={`app-wrap${view.kind === 'tab' && ['inicio', 'biblioteca', 'clube'].includes(tab) ? ' amplo' : ''}`}>
+    <div className={`app-wrap${view.kind === 'tab' && tab !== 'biblia' ? ' amplo' : ''}`}>
       {demo && <p className="demo-tag">Demonstração: os dados ficam só neste aparelho.</p>}
       {view.kind === 'tab' && view.tab === 'inicio' && (
         <Home
@@ -166,8 +173,9 @@ export default function AppShell({ modo, convite, correio = false }: { modo: 'de
           onMessages={() => setView({ kind: 'messages' })}
           onBook={(id) => setView({ kind: 'book', id })}
           onAdd={() => setView({ kind: 'find-book' })}
-          onClub={(id) => setView({ kind: 'club', id })}
-          onEnterClub={(id) => agir('clubeParticipar', { clube: id })}
+          onClub={(id) => { setView({ kind: 'club', id }); window.scrollTo(0, 0); }}
+          onAbrir={abrirItem}
+          onMissoes={missoes}
           onLibrary={() => go('biblioteca')}
           onMission={completeMission}
         />
@@ -176,9 +184,10 @@ export default function AppShell({ modo, convite, correio = false }: { modo: 'de
       {view.kind === 'tab' && view.tab === 'biblioteca' && (
         <Library state={state} onBook={(id) => setView({ kind: 'book', id })} onAdd={() => setView({ kind: 'find-book' })} onScan={() => setView({ kind: 'find-book', camera: true })} onSessions={() => setView({ kind: 'sessions' })} />
       )}
-      {view.kind === 'tab' && view.tab === 'clube' && <ClubTab state={state} agir={agir} onClub={(id) => setView({ kind: 'club', id })} onCourse={(id) => setView({ kind: 'course', id })} />}
-      {view.kind === 'tab' && view.tab === 'missoes' && <Missions state={state} agir={agir} onMission={completeMission} onLer={ler} onPlano={() => setView({ kind: 'plano' })} />}
-      {view.kind === 'plano' && <PlanoAnual state={state} agir={agir} onLer={ler} onBack={() => go('missoes')} />}
+      {view.kind === 'tab' && view.tab === 'clube' && <ClubTab state={state} agir={agir} onClub={(id) => setView({ kind: 'club', id })} />}
+      {view.kind === 'tab' && view.tab === 'eventos' && <EventosTab state={state} agir={agir} abrir={view.evento} onCourse={(id) => setView({ kind: 'course', id })} />}
+      {view.kind === 'missoes' && <Missions onBack={() => go('inicio')} state={state} agir={agir} onMission={completeMission} onLer={ler} onPlano={() => setView({ kind: 'plano' })} />}
+      {view.kind === 'plano' && <PlanoAnual state={state} agir={agir} onLer={ler} onBack={missoes} />}
       {view.kind === 'book' && <BookDetail key={view.id} state={state} bookId={view.id} agir={agir} onBack={() => go('biblioteca')} onEdit={() => setView({ kind: 'edit-book', id: view.id })} />}
       {view.kind === 'find-book' && <AcharLivro state={state} camera={view.camera} onEscolher={(inicial) => setView({ kind: 'add-book', inicial })} onBook={(id) => setView({ kind: 'book', id })} onBack={() => go('biblioteca')} />}
       {(view.kind === 'add-book' || view.kind === 'edit-book') && (
@@ -193,7 +202,7 @@ export default function AppShell({ modo, convite, correio = false }: { modo: 'de
       )}
       {view.kind === 'club' && <SalaDoClube key={view.id} id={view.id} state={state} agir={agir} onBack={() => go('clube')} />}
       {view.kind === 'sessions' && <Sessions state={state} onBack={() => go('biblioteca')} />}
-      {view.kind === 'course' && <CourseDetail course={state.courses.find((c) => c.id === view.id)} agir={agir} onBack={() => go('clube')} />}
+      {view.kind === 'course' && <CourseDetail course={state.courses.find((c) => c.id === view.id)} agir={agir} onBack={() => go('eventos')} />}
       {view.kind === 'messages' && <Messages state={state} agir={agir} onBack={() => go('inicio')} />}
       {view.kind === 'profile' && (
         <Profile
@@ -256,7 +265,8 @@ function Home({
   onBook,
   onAdd,
   onClub,
-  onEnterClub,
+  onAbrir,
+  onMissoes,
   onLibrary,
   onMission,
 }: {
@@ -267,22 +277,24 @@ function Home({
   onBook: (id: string) => void;
   onAdd: () => void;
   onClub: (id: string) => void;
-  onEnterClub: (id: string) => Promise<unknown>;
+  onAbrir: Abrir;
+  onMissoes: () => void;
   onLibrary: () => void;
   onMission: () => void;
 }) {
   const current = state.books.find((b) => b.status === 'Em jornada');
   const espera = state.books.filter((b) => b.status === 'Na fila' || b.status === 'Pausado').slice(0, 3);
+  const seguidos = sequencia(state.missions.map((m) => m.date), hojeIso()).atual;
   const novas = state.messages.filter((m) => !m.read).length;
   return (
     <div className="inicio">
       <header className="home-head">
         <button className="avatar-btn" onClick={onProfile} aria-label="Meu perfil">
-          <Helmet {...state.user} size={84} level={levelOf(state.points)} />
+          <Helmet {...state.user} size={84} level={nivelDe(state.points).n} />
         </button>
         <div className="who">
           <h1 className="hello">Olá, {state.user.name.split(' ')[0]}</h1>
-          <p className="date">{formatarDia(hojeIso(), { weekday: 'long', day: 'numeric', month: 'short' }).replace('-feira', '').replace('.', '')}{state.points > 0 && <> · <b>{state.points} {state.points === 1 ? 'pt' : 'pts'}</b></>}</p>
+          <button className="placar" onClick={onMissoes}>{seguidos > 1 ? <span>{seguidos} dias<i> seguidos</i></span> : 'Minhas missões'}{state.points > 0 && <b>{state.points.toLocaleString('pt-BR')} pts</b>}<Icone nome="avanca" tamanho={16} /></button>
         </div>
         {state.messages.length > 0 && (
           <button className="bell" onClick={onMessages} aria-label={novas ? `Mensagens, ${novas} novas` : 'Mensagens'}>
@@ -293,6 +305,8 @@ function Home({
           </button>
         )}
       </header>
+
+      <Banners state={state} abrir={onAbrir} />
 
       {current ? (
         <section className="hero lendo" aria-label="Onde você parou">
@@ -327,27 +341,17 @@ function Home({
 
       <MissaoDeHoje state={state} agir={agir} onMission={onMission} />
 
-      {state.clubs.length > 0 ? (
-        <section className="turmas">
-          <h2>{state.clubs.length === 1 ? 'Seu clube' : 'Seus clubes'}</h2>
-          <MeusClubes clubes={state.clubs} vista="grade" onAbrir={onClub} />
-        </section>
-      ) : null}
-      {state.openClubs.length > 0 ? (
-        <section className="turmas">
-          <h2>{state.clubs.length ? 'Outros clubes de leitura' : 'Clubes de leitura'}</h2>
-          <ClubesAbertos clubes={state.openClubs} onEntrar={onEnterClub} />
-        </section>
-      ) : state.clubs.length === 0 && state.user.role !== 'aluno' && <ClubesSugeridos />}
+      <CarrosselDeClubes state={state} agir={agir} onAbrir={onClub} />
     </div>
   );
 }
 
 function CourseDetail({ course, agir, onBack }: { course?: Course; agir: Agir; onBack: () => void }) {
-  if (!course) return <><button className="btn-subtle" onClick={onBack}>← Clube</button><p className="muted">Este curso não está mais disponível.</p></>;
+  if (!course) return <><button className="btn-subtle" onClick={onBack}><Icone nome="volta" tamanho={18} /> Eventos</button><p className="muted">Este curso não está mais disponível.</p></>;
   return (
     <>
-      <button className="btn-subtle" onClick={onBack}>← Clube</button>
+      <button className="btn-subtle" onClick={onBack}><Icone nome="volta" tamanho={18} /> Eventos</button>
+      {course.cover && <img className="evento-capa" src={course.cover} alt="" />}
       <h1 className="screen" style={{ margin: '8px 0 6px' }}>{course.title}</h1>
       <p className="muted" style={{ margin: '0 0 14px' }}>{course.detail} <span className="mark">{vagas(course)}</span></p>
       {course.description && <p className="texto">{course.description}</p>}

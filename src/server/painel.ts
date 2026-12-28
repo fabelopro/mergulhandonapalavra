@@ -2,6 +2,8 @@ import { randomInt } from 'node:crypto';
 import { db, transacao, type Consulta, type Linha, type Params } from '../lib/db';
 import { hojeIso, localParaUtc, somarDias, utcParaLocal } from '../lib/datas';
 import { criarLinkDeAcesso, emailDoMaster, encerrarSessoes, type Usuario } from './conta';
+import { TIPOS_COM_DATA } from '../lib/eventos';
+import { apagarImagem, guardarImagem } from './imagens';
 import { dataOuNulo, email, Erro, inteiro, inteiroOuNulo, opcao, texto, type Dados } from './http';
 
 /**
@@ -258,16 +260,17 @@ export const acoesDoPainel: Record<string, (dados: Dados, u: Usuario) => Promise
       db.linhas('SELECT id, title AS titulo, body AS texto, video_url AS video FROM course_lessons WHERE course_id = ? ORDER BY position, id', [c.id]),
       db.linhas("SELECT p.id, p.name AS nome, (SELECT COUNT(*) FROM lesson_completions f JOIN course_lessons l ON l.id = f.lesson_id WHERE f.user_id = p.id AND l.course_id = e.course_id) AS feitas FROM enrollments e JOIN users p ON p.id = e.user_id WHERE e.course_id = ? AND e.status IN ('enrolled','attended') ORDER BY p.name", [c.id]),
     ]);
-    return { id: c.id, titulo: c.title, descricao: c.description ?? '', formato: c.format ?? '', inicio: c.starts_at?.slice(0, 10) ?? '', vagas: c.capacity, igreja: c.church_id, status: c.status, aulas, inscritos };
+    return { id: c.id, capa: c.cover_url, titulo: c.title, descricao: c.description ?? '', formato: c.format ?? '', inicio: c.starts_at?.slice(0, 10) ?? '', vagas: c.capacity, igreja: c.church_id, status: c.status, aulas, inscritos };
   },
 
   async cursoSalvar(dados, u) {
     const novo = dados.id == null;
-    if (!novo) await itemEditavel(u, 'courses', id(dados));
+    const atual = novo ? null : await itemEditavel(u, 'courses', id(dados));
     const igreja = await igrejaPermitida(u, inteiroOuNulo(dados, 'igreja', 'Igreja', ID));
     const valores: Params = [igreja, texto(dados, 'titulo', 'Título'), texto(dados, 'descricao', 'Descrição', { max: 5000, obrigatorio: false }) || null, dados.formato ? opcao(dados, 'formato', 'Formato', ['online', 'presencial', 'hibrido']) : null, dataOuNulo(dados, 'inicio', 'Início'), inteiroOuNulo(dados, 'vagas', 'Vagas', { min: 1, max: 100_000 }), opcao(dados, 'status', 'Situação', ['draft', 'open', 'closed', 'archived'])];
-    if (novo) return { id: (await db.gravar('INSERT INTO courses (church_id, title, description, format, starts_at, capacity, status, tenant_id, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [...valores, u.tenant, u.id])).id };
-    await db.gravar('UPDATE courses SET church_id = ?, title = ?, description = ?, format = ?, starts_at = ?, capacity = ?, status = ? WHERE id = ?', [...valores, id(dados)]);
+    const capa = await guardarImagem(u, dados.capa, atual?.cover_url ?? null);
+    if (novo) return { id: (await db.gravar('INSERT INTO courses (church_id, title, description, format, starts_at, capacity, status, cover_url, tenant_id, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [...valores, capa, u.tenant, u.id])).id };
+    await db.gravar('UPDATE courses SET church_id = ?, title = ?, description = ?, format = ?, starts_at = ?, capacity = ?, status = ?, cover_url = ? WHERE id = ?', [...valores, capa, id(dados)]);
     return { id: id(dados) };
   },
 
@@ -326,7 +329,7 @@ export const acoesDoPainel: Record<string, (dados: Dados, u: Usuario) => Promise
   async eventos(_dados, u) {
     const regiao = daRegiao(u, 'v.church_id');
     const linhas = await db.linhas(
-      `SELECT v.id, v.title AS titulo, v.status, v.capacity AS vagas, v.starts_at, v.location AS local, v.church_id AS igreja, i.name AS igrejaNome, i.city AS cidade,
+      `SELECT v.id, v.title AS titulo, v.kind AS tipo, v.cover_url AS capa, v.status, v.capacity AS vagas, v.starts_at, v.location AS local, v.church_id AS igreja, i.name AS igrejaNome, i.city AS cidade,
          (SELECT COUNT(*) FROM enrollments e WHERE e.event_id = v.id AND e.status IN ('enrolled','attended')) AS inscritos
        FROM events v LEFT JOIN churches i ON i.id = v.church_id WHERE v.tenant_id = ? AND (v.church_id IS NULL OR ${regiao.sql}) ORDER BY v.status = 'archived', v.starts_at < UTC_TIMESTAMP(), ABS(TIMESTAMPDIFF(MINUTE, v.starts_at, UTC_TIMESTAMP())) LIMIT 200`,
       [u.tenant, ...regiao.params],
@@ -337,25 +340,79 @@ export const acoesDoPainel: Record<string, (dados: Dados, u: Usuario) => Promise
   async evento(dados, u) {
     const v = await itemEditavel(u, 'events', id(dados));
     const inscritos = await db.linhas("SELECT p.id, p.name AS nome, e.status = 'attended' AS veio FROM enrollments e JOIN users p ON p.id = e.user_id WHERE e.event_id = ? AND e.status IN ('enrolled','attended') ORDER BY p.name", [v.id]);
-    return { id: v.id, titulo: v.title, descricao: v.description ?? '', inicio: utcParaLocal(v.starts_at), fim: v.ends_at ? utcParaLocal(v.ends_at) : '', local: v.location ?? '', link: v.event_url ?? '', vagas: v.capacity, igreja: v.church_id, status: v.status, inscritos };
+    return { id: v.id, tipo: v.kind ?? '', capa: v.cover_url, titulo: v.title, descricao: v.description ?? '', inicio: utcParaLocal(v.starts_at), fim: v.ends_at ? utcParaLocal(v.ends_at) : '', local: v.location ?? '', link: v.event_url ?? '', vagas: v.capacity, igreja: v.church_id, status: v.status, inscritos };
   },
 
   async eventoSalvar(dados, u) {
     const novo = dados.id == null;
-    if (!novo) await itemEditavel(u, 'events', id(dados));
+    const atual = novo ? null : await itemEditavel(u, 'events', id(dados));
     const igreja = await igrejaPermitida(u, inteiroOuNulo(dados, 'igreja', 'Igreja', ID));
     const inicio = dataHora(dados, 'inicio', 'Começa');
     const fim = dataHora(dados, 'fim', 'Termina', false);
     if (fim && fim <= inicio!) throw new Erro('O fim precisa ser depois do começo.');
-    const valores: Params = [igreja, texto(dados, 'titulo', 'Título'), texto(dados, 'descricao', 'Descrição', { max: 5000, obrigatorio: false }) || null, inicio, fim, texto(dados, 'local', 'Local', { max: 255, obrigatorio: false }) || null, linkOuNulo(dados, 'link', 'Link'), inteiroOuNulo(dados, 'vagas', 'Vagas', { min: 1, max: 100_000 }), opcao(dados, 'status', 'Situação', ['draft', 'open', 'closed', 'archived'])];
-    if (novo) return { id: (await db.gravar('INSERT INTO events (church_id, title, description, starts_at, ends_at, location, event_url, capacity, status, tenant_id, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [...valores, u.tenant, u.id])).id };
-    await db.gravar('UPDATE events SET church_id = ?, title = ?, description = ?, starts_at = ?, ends_at = ?, location = ?, event_url = ?, capacity = ?, status = ? WHERE id = ?', [...valores, id(dados)]);
+    const valores: Params = [igreja, texto(dados, 'titulo', 'Título'), texto(dados, 'descricao', 'Descrição', { max: 5000, obrigatorio: false }) || null, inicio, fim, texto(dados, 'local', 'Local', { max: 255, obrigatorio: false }) || null, linkOuNulo(dados, 'link', 'Link'), inteiroOuNulo(dados, 'vagas', 'Vagas', { min: 1, max: 100_000 }), opcao(dados, 'status', 'Situação', ['draft', 'open', 'closed', 'archived']), opcao(dados, 'tipo', 'Formato', TIPOS_COM_DATA)];
+    const capa = await guardarImagem(u, dados.capa, atual?.cover_url ?? null);
+    if (novo) return { id: (await db.gravar('INSERT INTO events (church_id, title, description, starts_at, ends_at, location, event_url, capacity, status, kind, cover_url, tenant_id, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [...valores, capa, u.tenant, u.id])).id };
+    await db.gravar('UPDATE events SET church_id = ?, title = ?, description = ?, starts_at = ?, ends_at = ?, location = ?, event_url = ?, capacity = ?, status = ?, kind = ?, cover_url = ? WHERE id = ?', [...valores, capa, id(dados)]);
     return { id: id(dados) };
   },
 
   async eventoPresenca(dados, u) {
     const v = await itemEditavel(u, 'events', id(dados));
     await db.gravar("UPDATE enrollments SET status = ? WHERE event_id = ? AND user_id = ? AND status IN ('enrolled','attended')", [dados.veio === true ? 'attended' : 'enrolled', v.id, id(dados, 'pessoa')]);
+  },
+
+  /** Tela inicial do app: banners e link da lojinha. */
+  async inicioDoApp(_dados, u) {
+    exigirMaster(u);
+    const [banners, loja, eventos, cursos] = await Promise.all([
+      db.linhas('SELECT b.id, b.title AS titulo, b.image_url AS imagem, b.target_kind AS destino, b.target_ref AS alvo, b.starts_on AS inicio, b.ends_on AS fim, b.sort_order AS ordem, b.is_active AS ativo, b.church_id AS igreja, i.name AS igrejaNome, i.city AS cidade FROM banners b LEFT JOIN churches i ON i.id = b.church_id WHERE b.tenant_id = ? ORDER BY b.is_active DESC, b.sort_order, b.id DESC', [u.tenant]),
+      db.uma("SELECT setting_value AS v FROM app_settings WHERE tenant_id = ? AND setting_key = 'loja'", [u.tenant]),
+      db.linhas("SELECT id, title AS titulo FROM events WHERE tenant_id = ? AND status = 'open' AND COALESCE(ends_at, starts_at) > UTC_TIMESTAMP() ORDER BY starts_at LIMIT 100", [u.tenant]),
+      db.linhas("SELECT id, title AS titulo FROM courses WHERE tenant_id = ? AND status = 'open' ORDER BY title LIMIT 100", [u.tenant]),
+    ]);
+    return { banners, loja: loja?.v ?? '', eventos, cursos };
+  },
+
+  async lojaSalvar(dados, u) {
+    exigirMaster(u);
+    const link = linkOuNulo(dados, 'link', 'Link da lojinha');
+    if (link) await db.gravar("INSERT INTO app_settings (tenant_id, setting_key, setting_value) VALUES (?, 'loja', ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)", [u.tenant, link]);
+    else await db.gravar("DELETE FROM app_settings WHERE tenant_id = ? AND setting_key = 'loja'", [u.tenant]);
+  },
+
+  async bannerSalvar(dados, u) {
+    exigirMaster(u);
+    const atual = dados.id == null ? null : await db.uma('SELECT * FROM banners WHERE id = ? AND tenant_id = ?', [id(dados), u.tenant]);
+    if (dados.id != null && !atual) throw new Erro('Banner não encontrado.', 404);
+    const igreja = await igrejaPermitida(u, inteiroOuNulo(dados, 'igreja', 'Igreja', ID));
+    const titulo = texto(dados, 'titulo', 'Título');
+    const destino = opcao(dados, 'destino', 'Ao tocar, abre', ['nenhum', 'evento', 'curso', 'loja', 'link']);
+    let alvo: string | null = null;
+    if (destino === 'link') {
+      alvo = linkOuNulo(dados, 'alvo', 'Link');
+      if (!alvo) throw new Erro('Preencha: Link.');
+    } else if (destino === 'evento' || destino === 'curso') {
+      alvo = String(id(dados, 'alvo'));
+      if (!(await db.uma(`SELECT id FROM ${destino === 'evento' ? 'events' : 'courses'} WHERE id = ? AND tenant_id = ?`, [alvo, u.tenant]))) throw new Erro('Escolha o que o banner abre.');
+    }
+    const inicio = dataOuNulo(dados, 'inicio', 'Aparece a partir de');
+    const fim = dataOuNulo(dados, 'fim', 'Some depois de');
+    if (inicio && fim && fim < inicio) throw new Erro('A data final precisa ser depois da inicial.');
+    const ordem = inteiroOuNulo(dados, 'ordem', 'Ordem', { min: 0, max: 999 }) ?? 0;
+    const imagem = await guardarImagem(u, dados.capa, atual?.image_url ?? null);
+    if (!imagem) throw new Erro('Escolha a imagem do banner.');
+    const valores: Params = [igreja, titulo, imagem, destino, alvo, inicio, fim, ordem, dados.ativo === false ? 0 : 1];
+    if (atual) await db.gravar('UPDATE banners SET church_id = ?, title = ?, image_url = ?, target_kind = ?, target_ref = ?, starts_on = ?, ends_on = ?, sort_order = ?, is_active = ? WHERE id = ?', [...valores, atual.id]);
+    else await db.gravar('INSERT INTO banners (church_id, title, image_url, target_kind, target_ref, starts_on, ends_on, sort_order, is_active, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [...valores, u.tenant]);
+  },
+
+  async bannerExcluir(dados, u) {
+    exigirMaster(u);
+    const b = await db.uma('SELECT id, image_url FROM banners WHERE id = ? AND tenant_id = ?', [id(dados), u.tenant]);
+    if (!b) return;
+    await db.gravar('DELETE FROM banners WHERE id = ?', [b.id]);
+    await apagarImagem(u, b.image_url);
   },
 
   async clubeNovoCodigo(dados, u) {
