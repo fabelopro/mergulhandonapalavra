@@ -39,7 +39,7 @@ function ClubesEmLista({ clubes, onEntrar }: { clubes: OpenClub[]; onEntrar: (id
           <h3>{c.name}</h3>
           {c.book && <p className="lendo-agora">Lendo {c.book}</p>}
           <footer>
-            <small>{[c.cadence, c.capacity ? vagas(c) : null].filter(Boolean).join(' · ')}</small>
+            <small>{[c.cadence, c.capacity ? `${vagas(c)} participantes` : null].filter(Boolean).join(' · ')}</small>
             <button className="btn-ghost" disabled={Boolean(indo)} onClick={async () => { setIndo(c.id); await onEntrar(c.id); setIndo(''); }}>Participar</button>
           </footer>
         </article>
@@ -190,16 +190,16 @@ export function SalaDoClube({ id, state, agir, onBack }: { id: string; state: Ap
   return (
     <>
       <header className="topo barra"><button className="icone" onClick={onBack} aria-label="Voltar para o Clube"><Icone nome="volta" /></button><span className="icone" /></header>
-      <div className="duas">
-        <div>
       <section className="formatura">
         <img className="clube-capa" src={clube.cover} alt="" />
         <h1>{clube.name}</h1>
         <p>{[clube.book, clube.cadence].filter(Boolean).join(' · ')}</p>
         <div className="formacao">{clube.members.slice(0, 14).map((m, i) => <Helmet key={i} {...m} size={56} />)}{clube.members.length > 14 && <span className="num">+{clube.members.length - 14}</span>}</div>
-        {clube.capacity && <small className="num">{vagas(clube)}</small>}
+        <small className="num">{vagas(clube)} {clube.capacity || clube.occupied > 1 ? 'participantes' : 'participante'}</small>
         {clube.book && state.store && <a className="btn comprar" href={state.store} target="_blank" rel="noopener noreferrer">Ver na lojinha</a>}
       </section>
+      <div className="duas">
+        <div>
       {clube.week && (
         <section className="meta-turma">
           <p><strong>{clube.week.done >= clube.week.target ? 'A turma bateu a meta da semana' : 'Meta da turma nesta semana'}</strong><span className="num">{clube.week.done}/{clube.week.target}</span></p>

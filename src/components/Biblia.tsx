@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { AppState, StrongEntry, VerseHit, VerseRef } from '../lib/tipos';
 import { BOOKS } from '../lib/bible-books';
 import { nomeDoLivro } from '../lib/plano';
@@ -8,6 +9,7 @@ import type { Agir } from './Livros';
 import { Partilhar } from './Partilhar';
 
 const arquivos = new Map<string, Promise<string[][]>>();
+/** `id` é o livro, ou `original/LIVRO` para as ligações de cada palavra com o hebraico e o grego. */
 const abrirLivro = (id: string) => {
   if (!arquivos.has(id)) {
     const pedido = fetch(`/biblia/${id}.json`).then((r) => (r.ok ? r.json() : Promise.reject(new Error('falhou'))));
@@ -49,6 +51,25 @@ export function lerReferencia(q: string): { book: string; chapter: number; verse
   return { book: livro.id, chapter: capitulo, verse: partes[3] ? Number(partes[3]) : null };
 }
 
+/** Divide o versículo em pedaços; os que têm palavra do original ligada levam o código Strong. Vizinhas com o mesmo código viram um link só. */
+function pedacos(texto: string, ligacoes: string): { t: string; s?: string }[] {
+  if (!ligacoes) return [{ t: texto }];
+  const codigos = new Map(ligacoes.split(' ').map((x) => x.split(':') as [string, string]));
+  const saida: { t: string; s?: string }[] = [];
+  let fim = 0;
+  [...texto.matchAll(/\p{L}+/gu)].forEach((m, i) => {
+    const s = codigos.get(String(i));
+    if (!s) return;
+    const vao = texto.slice(fim, m.index);
+    const antes = saida.at(-1);
+    if (antes?.s === s && /^[\s-]?$/.test(vao)) antes.t += vao + m[0];
+    else { if (vao) saida.push({ t: vao }); saida.push({ t: m[0], s }); }
+    fim = m.index + m[0].length;
+  });
+  if (fim < texto.length) saida.push({ t: texto.slice(fim) });
+  return saida;
+}
+
 export interface Destino { book: string; chapter: number; verse?: number | null }
 
 export function Biblia({ state, agir, destino }: { state: AppState; agir: Agir; destino?: Destino }) {
@@ -59,6 +80,10 @@ export function Biblia({ state, agir, destino }: { state: AppState; agir: Agir; 
   const [aberto, setAberto] = useState<VerseHit | null>(null);
   const [marcados, setMarcados] = useState<number[]>([]);
   const [partilhando, setPartilhando] = useState(false);
+  const [comOriginal, setComOriginal] = useState(() => { try { return localStorage.getItem('biblia-original') !== 'nao'; } catch { return true; } });
+  const [ligacoes, setLigacoes] = useState<string[] | null>(null);
+  const [balao, setBalao] = useState<{ id: string; verso: number; el: HTMLElement } | null>(null);
+  const [strong, setStrong] = useState('');
   const idx = BOOKS.findIndex((b) => b.id === lugar.book);
   const livro = BOOKS[idx];
 
@@ -76,7 +101,17 @@ export function Biblia({ state, agir, destino }: { state: AppState; agir: Agir; 
   }, [lugar]);
   useEffect(() => { if (destino) void agir('bibliaPosicao', { livro: destino.book, capitulo: destino.chapter }); }, []);
 
+  // As ligações chegam depois do texto e não o seguram: sem elas, a leitura continua normal.
+  useEffect(() => {
+    let atual = true;
+    setLigacoes(null);
+    setBalao(null);
+    if (comOriginal) abrirLivro(`original/${lugar.book}`).then((c) => atual && setLigacoes(c[lugar.chapter - 1] ?? null), () => {});
+    return () => { atual = false; };
+  }, [lugar, comOriginal]);
+
   const ir = (d: Destino) => {
+    setStrong('');
     setLugar(d);
     setModo('ler');
     window.scrollTo(0, 0);
@@ -97,6 +132,12 @@ export function Biblia({ state, agir, destino }: { state: AppState; agir: Agir; 
     return () => removeEventListener('keydown', tecla);
   });
 
+  /** Tocar numa palavra ligada abre o balão. Com versículo já marcado, qualquer toque continua marcando. */
+  const tocar = (alvo: EventTarget, verso: number) => {
+    const el = (alvo as HTMLElement).closest<HTMLElement>('.elo');
+    if (el && !marcados.length) setBalao(balao?.el === el ? null : { id: (idx < 39 ? 'H' : 'G') + el.dataset.s, verso, el });
+    else alternar(verso);
+  };
   const alternar = (n: number) => setMarcados((x) => (x.includes(n) ? x.filter((i) => i !== n) : [...x, n].sort((a, b) => a - b)));
   // Arrastar o mouse sobre o texto também marca os versículos por onde passou.
   const marcarArrasto = () => {
@@ -136,6 +177,7 @@ export function Biblia({ state, agir, destino }: { state: AppState; agir: Agir; 
           <option value="blivre">Bíblia Livre</option>
           {['ARA', 'NVI', 'ARC', 'NAA'].map((t) => <option key={t} disabled>{t} · em licenciamento</option>)}
         </select>
+        <button type="button" className="chip" aria-pressed={comOriginal} onClick={() => { const novo = !comOriginal; setComOriginal(novo); try { localStorage.setItem('biblia-original', novo ? 'sim' : 'nao'); } catch { /* vale só agora */ } }}>{idx < 39 ? 'Hebraico' : 'Grego'}</button>
       </div>
       <article className="verses" aria-busy={!versos && !falhou} onMouseUp={marcarArrasto}>
         {falhou && <p className="muted">Não deu certo abrir este capítulo. Confira sua internet.</p>}
@@ -143,8 +185,9 @@ export function Biblia({ state, agir, destino }: { state: AppState; agir: Agir; 
           const v = { book: livro.id, chapter: lugar.chapter, verse: i + 1 };
           const marca = marcaDe(v);
           return (
-            <p key={i} id={`v${i + 1}`} role="button" tabIndex={0} aria-pressed={marcados.includes(i + 1)} className={`${marcados.includes(i + 1) ? 'marcado ' : ''}${marca?.color ? `cor-${marca.color}` : ''}${lugar.verse === i + 1 ? ' alvo' : ''}`} onClick={() => { if (!getSelection()?.toString()) alternar(v.verse); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); alternar(v.verse); } }}>
-              <sup>{i + 1}</sup><span>{texto}</span>{marca?.note && <em aria-label="Tem anotação"><Icone nome="marcador" tamanho={15} /></em>}
+            <p key={i} id={`v${i + 1}`} className={`${marcados.includes(i + 1) ? 'marcado ' : ''}${marca?.color ? `cor-${marca.color}` : ''}${lugar.verse === i + 1 ? ' alvo' : ''}`} onClick={(e) => { if (!getSelection()?.toString()) tocar(e.target, v.verse); }}>
+              <sup role="button" tabIndex={0} aria-label={`Marcar o versículo ${i + 1}`} aria-pressed={marcados.includes(i + 1)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); alternar(v.verse); } }}>{i + 1}</sup>
+              <span>{pedacos(texto, ligacoes?.[i] ?? '').map((x, k) => (x.s ? <span key={k} className="elo" role="button" tabIndex={0} data-s={x.s} aria-expanded={balao?.el.dataset.s === x.s && balao.verso === i + 1 ? true : undefined} onKeyDown={(e) => { if (e.key === 'Enter') tocar(e.target, v.verse); }}>{x.t}</span> : x.t))}</span>{marca?.note && <em aria-label="Tem anotação"><Icone nome="marcador" tamanho={15} /></em>}
             </p>
           );
         })}
@@ -156,21 +199,23 @@ export function Biblia({ state, agir, destino }: { state: AppState; agir: Agir; 
       <p className="muted creditos">Bíblia Livre, © 2018 Diego Santos, Mario Sérgio e Marco Teles. CC BY 3.0 BR. Palavras do original: STEPBible.org, CC BY 4.0.</p>
       </div>
       <aside className="ao-lado">
-      {marcados.length === 0 && <DoCapitulo marcas={state.marks.filter((m) => m.book === livro.id && m.chapter === lugar.chapter)} abrir={(m) => versos && setAberto({ ...m, text: versos[m.verse - 1] })} />}
+      {marcados.length === 0 && <DoCapitulo comOriginal={comOriginal} marcas={state.marks.filter((m) => m.book === livro.id && m.chapter === lugar.chapter)} abrir={(m) => versos && setAberto({ ...m, text: versos[m.verse - 1] })} />}
       {marcados.length > 0 && !aberto && !partilhando && (
         <div className="barra-versos" role="toolbar" aria-label={nomeDoTrechoMarcado}>
           <div className="linha"><strong>{nomeDoTrechoMarcado}</strong><button type="button" className="icone" aria-label="Desmarcar" onClick={() => setMarcados([])}><Icone nome="fecha" tamanho={20} /></button></div>
           <div className="linha">
             <Tintas atual={todosIguais ? corComum : null} escolher={async (cor) => { if (await agir('versiculoDestacar', { livro: livro.id, capitulo: lugar.chapter, versiculo: marcados[0], versiculos: marcados, cor })) setMarcados([]); }} />
-            {marcados.length === 1 && <button type="button" className="icone" aria-label="Anotar e ver o original" onClick={() => setAberto({ book: livro.id, chapter: lugar.chapter, verse: marcados[0], text: trecho })}><Icone nome="marcador" /></button>}
+            {marcados.length === 1 && <button type="button" className="icone" aria-label="Anotar" onClick={() => setAberto({ book: livro.id, chapter: lugar.chapter, verse: marcados[0], text: trecho })}><Icone nome="marcador" /></button>}
             <button type="button" className="btn-ouro" onClick={() => setPartilhando(true)}>Compartilhar</button>
           </div>
         </div>
       )}
       </aside>
       </div>
+      {balao && <Balao key={`${balao.id}-${balao.verso}`} {...balao} aoFechar={() => setBalao(null)} marcar={() => { alternar(balao.verso); setBalao(null); }} verMais={() => { setStrong(balao.id); setBalao(null); }} />}
+      {strong && <Gaveta titulo="Palavra do original" aoFechar={() => setStrong('')}><Strong id={strong} ir={ir} /></Gaveta>}
       {partilhando && marcados.length > 0 && <PartilharVersiculo v={{ book: livro.id, chapter: lugar.chapter, verse: marcados[0], text: trecho }} nome={nomeDoTrechoMarcado} agir={agir} aoFechar={() => { setPartilhando(false); setMarcados([]); }} />}
-      {aberto && <Versiculo v={aberto} marca={marcaDe(aberto)} agir={agir} ir={(d) => { setAberto(null); ir(d); }} aoFechar={() => { setAberto(null); setMarcados([]); }} />}
+      {aberto && <Versiculo v={aberto} marca={marcaDe(aberto)} agir={agir} aoFechar={() => { setAberto(null); setMarcados([]); }} />}
     </>
   );
 }
@@ -198,12 +243,13 @@ function Indice({ atual, ir }: { atual: Destino; ir: (d: Destino) => void }) {
   );
 }
 
-function DoCapitulo({ marcas, abrir }: { marcas: AppState['marks']; abrir: (m: VerseRef) => void }) {
+function DoCapitulo({ comOriginal, marcas, abrir }: { comOriginal: boolean; marcas: AppState['marks']; abrir: (m: VerseRef) => void }) {
   const notas = marcas.filter((m) => m.note).sort((a, b) => a.verse - b.verse);
   return (
     <div className="do-capitulo">
       {notas.length > 0 && <><h2>Suas notas aqui</h2>{notas.map((m) => <button key={m.verse} onClick={() => abrir(m)}><strong>Versículo {m.verse}</strong>{m.note}</button>)}</>}
-      <p>Clique num versículo, ou arraste sobre o texto, para destacar, anotar e compartilhar.</p>
+      {comOriginal && <p>Clique numa palavra pontilhada para ver o original.</p>}
+      <p>Clique no número do versículo, ou arraste sobre o texto, para destacar, anotar e compartilhar.</p>
     </div>
   );
 }
@@ -216,22 +262,16 @@ const Tintas = ({ atual, escolher }: { atual: string | null; escolher: (cor: str
   </div>
 );
 
-function Versiculo({ v, marca, agir, ir, aoFechar }: { v: VerseHit; marca?: { color: string | null; note: string }; agir: Agir; ir: (d: Destino) => void; aoFechar: () => void }) {
-  const [parte, setParte] = useState<'inicio' | 'palavras'>('inicio');
+function Versiculo({ v, marca, agir, aoFechar }: { v: VerseHit; marca?: { color: string | null; note: string }; agir: Agir; aoFechar: () => void }) {
   const [nota, setNota] = useState(marca?.note ?? '');
   const alvo = { livro: v.book, capitulo: v.chapter, versiculo: v.verse };
   return (
-    <Gaveta key={parte} titulo={referencia(v)} aoFechar={() => (parte === 'palavras' ? setParte('inicio') : aoFechar())}>
-      {parte === 'palavras' ? <Palavras v={v} ir={ir} /> : (
-        <>
-          <blockquote className="citado">{v.text}</blockquote>
-          <form onSubmit={async (e) => { e.preventDefault(); if (await agir('versiculoAnotar', { ...alvo, texto: nota })) aoFechar(); }}>
-            <label className="field"><span>Anotação</span><textarea rows={4} value={nota} onChange={(e) => setNota(e.target.value)} maxLength={5000} placeholder="O que este versículo diz a você?" /></label>
-            {nota.trim() !== (marca?.note ?? '') && <button className="btn largo" type="submit">{nota.trim() ? 'Guardar anotação' : 'Apagar anotação'}</button>}
-          </form>
-          <button type="button" className="btn-subtle a-mao" onClick={() => setParte('palavras')}>Ver as palavras do original</button>
-        </>
-      )}
+    <Gaveta titulo={referencia(v)} aoFechar={aoFechar}>
+      <blockquote className="citado">{v.text}</blockquote>
+      <form onSubmit={async (e) => { e.preventDefault(); if (await agir('versiculoAnotar', { ...alvo, texto: nota })) aoFechar(); }}>
+        <label className="field"><span>Anotação</span><textarea rows={4} value={nota} onChange={(e) => setNota(e.target.value)} maxLength={5000} placeholder="O que este versículo diz a você?" /></label>
+        {nota.trim() !== (marca?.note ?? '') && <button className="btn largo" type="submit">{nota.trim() ? 'Guardar anotação' : 'Apagar anotação'}</button>}
+      </form>
     </Gaveta>
   );
 }
@@ -261,28 +301,70 @@ function Palavra({ p, onClick }: { p: StrongEntry; onClick: () => void }) {
   );
 }
 
-function Palavras({ v, ir }: { v: VerseRef; ir: (d: Destino) => void }) {
-  const [lista, setLista] = useState<StrongEntry[] | null>(null);
+type Verbete = { entrada: StrongEntry; versos: VerseHit[] };
+const verbetes = new Map<string, Promise<Verbete>>();
+const abrirVerbete = (id: string) => {
+  if (!verbetes.has(id)) { const p: Promise<Verbete> = consultar(`strong=${id}`); p.catch(() => verbetes.delete(id)); verbetes.set(id, p); }
+  return verbetes.get(id)!;
+};
+
+/** Balão preso à palavra tocada: o original, o som e como ele aparece em português. */
+function Balao({ id, verso, el, aoFechar, marcar, verMais }: { id: string; verso: number; el: HTMLElement; aoFechar: () => void; marcar: () => void; verMais: () => void }) {
+  const caixa = useRef<HTMLDivElement>(null);
+  const [p, setP] = useState<StrongEntry | null>(null);
   const [erro, setErro] = useState('');
-  const [id, setId] = useState('');
-  useEffect(() => { consultar(`verso=${v.book}.${v.chapter}.${v.verse}`).then((r) => setLista(r.palavras), (e) => setErro(e.message)); }, []);
-  if (id) return <Strong id={id} ir={ir} aoVoltar={() => setId('')} />;
-  if (erro) return <p className="error" role="alert">{erro}</p>;
-  if (!lista) return <p className="procurando">Abrindo…</p>;
-  if (!lista.length) return <p className="muted">Este versículo não tem palavras marcadas.</p>;
-  return <div className="palavras">{lista.map((p) => <Palavra key={p.id} p={p} onClick={() => setId(p.id)} />)}</div>;
+  const [lugar, setLugar] = useState<{ left: number; top: number; seta: number; acima: boolean } | null>(null);
+  useEffect(() => { let vivo = true; abrirVerbete(id).then((d) => vivo && setP(d.entrada), (e) => vivo && setErro(e.message)); return () => { vivo = false; }; }, [id]);
+  useLayoutEffect(() => {
+    const por = () => {
+      const c = caixa.current;
+      if (!c) return;
+      // Palavra quebrada em duas linhas: o balão aponta para o primeiro pedaço.
+      const r = el.getClientRects()[0];
+      if (!r) return;
+      const largura = document.documentElement.clientWidth;
+      const meio = r.left + r.width / 2;
+      const left = Math.max(12, Math.min(largura - c.offsetWidth - 12, meio - c.offsetWidth / 2));
+      const base = innerWidth < 900 ? innerHeight - 84 : innerHeight;
+      const acima = r.bottom + c.offsetHeight + 20 > base && r.top - c.offsetHeight - 14 > 0;
+      setLugar({ left: left + scrollX, top: (acima ? r.top - c.offsetHeight - 12 : r.bottom + 12) + scrollY, seta: Math.max(22, Math.min(c.offsetWidth - 22, meio - left)), acima });
+    };
+    por();
+    addEventListener('resize', por);
+    return () => removeEventListener('resize', por);
+  }, [el, p, erro]);
+  useEffect(() => {
+    caixa.current?.focus({ preventScroll: true });
+    const fora = (e: PointerEvent) => { const t = e.target as Node; if (!caixa.current?.contains(t) && !el.contains(t)) aoFechar(); };
+    const tecla = (e: KeyboardEvent) => { if (e.key === 'Escape') { aoFechar(); el.focus({ preventScroll: true }); } };
+    document.addEventListener('pointerdown', fora);
+    document.addEventListener('keydown', tecla);
+    return () => { document.removeEventListener('pointerdown', fora); document.removeEventListener('keydown', tecla); };
+  }, [el]);
+  return createPortal(
+    <div ref={caixa} className={`balao${lugar?.acima ? ' acima' : ''}`} role="dialog" aria-label={`Original de ${el.textContent}`} tabIndex={-1} style={lugar ? ({ left: lugar.left, top: lugar.top, '--seta': `${lugar.seta}px` } as React.CSSProperties) : { visibility: 'hidden', left: 0, top: 0 }}>
+      {erro ? <p className="error" role="alert">{erro}</p> : !p ? <p className="procurando">Abrindo…</p> : (
+        <>
+          <p className="lema" lang={id[0] === 'H' ? 'he' : 'el'}>{p.lemma}</p>
+          <p className="som">{p.translit} · Strong {p.id}</p>
+          <p className="sentidos">{p.portuguese.join(', ') || el.textContent?.toLowerCase()}</p>
+          <div className="linha"><button type="button" className="btn-subtle" onClick={verMais}>Ver {vezes(p.count)} na Bíblia</button><button type="button" className="btn-subtle" onClick={marcar}>Marcar v. {verso}</button></div>
+        </>
+      )}
+    </div>,
+    document.body,
+  );
 }
 
-function Strong({ id, ir, aoVoltar }: { id: string; ir: (d: Destino) => void; aoVoltar: () => void }) {
-  const [dado, setDado] = useState<{ entrada: StrongEntry; versos: VerseHit[] } | null>(null);
+function Strong({ id, ir }: { id: string; ir: (d: Destino) => void }) {
+  const [dado, setDado] = useState<Verbete | null>(null);
   const [erro, setErro] = useState('');
-  useEffect(() => { consultar(`strong=${id}`).then(setDado, (e) => setErro(e.message)); }, [id]);
+  useEffect(() => { abrirVerbete(id).then(setDado, (e) => setErro(e.message)); }, [id]);
   if (erro) return <p className="error" role="alert">{erro}</p>;
   if (!dado) return <p className="procurando">Abrindo…</p>;
   const { entrada: p, versos } = dado;
   return (
     <div className="strong">
-      <button type="button" className="btn-subtle" onClick={aoVoltar}><Icone nome="volta" tamanho={18} /> Palavras</button>
       <p className="lema" lang={p.id[0] === 'H' ? 'he' : 'el'}>{p.lemma}</p>
       <p className="som">{p.translit} · {p.id[0] === 'H' ? 'hebraico' : 'grego'} · {p.id}</p>
       {p.portuguese.length > 0 ? <p className="sentidos">{p.portuguese.join(', ')}</p> : <p className="muted">Sentido em inglês: {p.gloss}</p>}
@@ -323,7 +405,7 @@ function Busca({ ir, aoVoltar }: { ir: (d: Destino) => void; aoVoltar: () => voi
       </div>
       {onde === 'texto' && versos && <ul className="trechos">{versos.versos.map((v) => <li key={referencia(v)}><button onClick={() => ir(v)}><strong>{referencia(v)}</strong>{v.text}</button></li>)}</ul>}
       {onde === 'original' && palavras && <div className="palavras">{palavras.map((p) => <Palavra key={p.id} p={p} onClick={() => setStrong(p.id)} />)}</div>}
-      {strong && <Gaveta titulo="Palavra do original" aoFechar={() => setStrong('')}><Strong id={strong} ir={ir} aoVoltar={() => setStrong('')} /></Gaveta>}
+      {strong && <Gaveta titulo="Palavra do original" aoFechar={() => setStrong('')}><Strong id={strong} ir={ir} /></Gaveta>}
     </>
   );
 }

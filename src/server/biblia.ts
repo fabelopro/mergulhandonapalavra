@@ -36,13 +36,6 @@ const entrada = (lexico: Lexico, id: string): StrongEntry => {
   return { id, lemma, translit, gloss, count, portuguese };
 };
 
-export async function strongDoVerso(livro: string, c: number, v: number): Promise<StrongEntry[]> {
-  const { lexico, versos: mapa } = await dadosStrong();
-  const codigos = mapa[livro]?.[c - 1]?.[v - 1];
-  if (!codigos) return [];
-  return [...new Set(codigos.split(' '))].map((n) => letraDe(livro) + n).filter((id) => lexico[id]).map((id) => entrada(lexico, id));
-}
-
 export async function buscarStrong(q: string): Promise<StrongEntry[]> {
   const { lexico } = await dadosStrong();
   const codigo = q.trim().toUpperCase().match(/^([HG])0*(\d{1,4})$/);
