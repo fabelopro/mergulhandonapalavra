@@ -1,7 +1,7 @@
 ---
 import Publica from '../../layouts/Publica.astro';
 import { hojeIso } from '../../lib/datas';
-import { versoDoDia } from '../../lib/versiculos';
+import { partesDoVerso, versoDoDia } from '../../lib/versiculos';
 
 export const prerender = false;
 
@@ -10,11 +10,12 @@ const pedido = Astro.params.dia ?? '';
 const valido = /^\d{4}-\d{2}-\d{2}$/.test(pedido) && !Number.isNaN(Date.parse(pedido)) && pedido >= '2026-01-01' && pedido <= hojeIso();
 if (!valido) return Astro.redirect(`/palavra/${hojeIso()}`);
 const verso = versoDoDia(pedido);
+const [antes, grifo, depois] = partesDoVerso(verso);
 ---
 
 <Publica titulo={`${verso.reference} · uma Palavra para você`} descricao={verso.text} caminho={`/palavra/${pedido}`} indexar={false}>
   <p class="marca">Alguém lembrou de você</p>
-  <h1 class="palavra-enviada">{verso.text}</h1>
+  <h1 class="palavra-enviada">{antes}{grifo && <mark>{grifo}</mark>}{depois}</h1>
   <p><strong>{verso.reference}</strong></p>
   <a class="botao" href="/app">Receber uma Palavra por dia</a>
   <p class="credito">Texto da Bíblia Livre, CC BY 3.0 BR.</p>
@@ -22,5 +23,6 @@ const verso = versoDoDia(pedido);
 
 <style is:global>
   h1.palavra-enviada { font-size: clamp(30px, 4.2vw, 50px); line-height: 1.18; font-weight: 500; letter-spacing: -0.012em; text-wrap: pretty; }
+  h1.palavra-enviada mark { background: none; color: #f6cf7c; }
   p.credito { margin-top: 26px; font-size: 14px; opacity: 0.85; }
 </style>

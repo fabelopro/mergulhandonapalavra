@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { AppState } from '../lib/tipos';
 import { formatarDia, hojeIso, inicioDaSemana, somarDias } from '../lib/datas';
 import { DIAS_DO_PLANO, leituraDoDia, nomeDoTrecho } from '../lib/plano';
-import { versoDoDia } from '../lib/versiculos';
+import { partesDoVerso, versoDoDia } from '../lib/versiculos';
 import { nivelDe, PONTOS, sequencia } from '../lib/pontos';
 import type { Destino } from './Biblia';
 import { Garrafa } from './Garrafa';
@@ -15,13 +15,14 @@ import { Objetivos } from './Objetivos';
 export function MissaoDeHoje({ state, agir, onMission, comReflexao = false }: { state: AppState; agir: Agir; onMission: () => void; comReflexao?: boolean }) {
   const hoje = hojeIso();
   const verso = versoDoDia(hoje);
+  const [antes, grifo, depois] = partesDoVerso(verso);
   const feita = state.missions.find((m) => m.date === hoje && m.done);
   const espalhou = state.shares.includes(hoje);
   const [texto, setTexto] = useState(feita?.reflection ?? '');
   const mudou = texto.trim() !== (feita?.reflection ?? '');
   return (
     <section className={`palavra${feita ? ' feita' : ''}`} aria-label="Missão de hoje">
-      <blockquote>{verso.text}</blockquote>
+      <blockquote className={verso.text.length > 150 ? 'longo' : undefined}>{antes}{grifo && <mark>{grifo}</mark>}{depois}</blockquote>
       <div className="linha">
         <cite>{verso.reference}</cite>
         {feita ? <span className="done-tag"><Icone nome="certo" tamanho={18} /> Missão feita</span> : <button className="btn-ouro" onClick={onMission}>Li hoje <b>+{PONTOS.missao}</b></button>}
