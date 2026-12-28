@@ -15,6 +15,6 @@ export const GET = rota(async ({ cookies, url }) => {
   }
   limitar(`livros:${usuario.id}`, 120);
   const pedido = (campo: string) => url.searchParams.get(campo) ?? '';
-  if (pedido('capas')) return { capas: await procurarCapas(pedido('titulo'), pedido('autor'), pedido('isbn')) };
+  if (pedido('capas')) return procurarCapas(pedido('titulo'), pedido('autor'), pedido('isbn'));
   return { livros: await procurarLivros(url.searchParams.get('q') ?? '', usuario.tenant) };
 });

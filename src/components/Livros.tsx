@@ -4,7 +4,7 @@ import { formatarDia, hojeIso } from '../lib/datas';
 import type { Escolhido } from './AcharLivro';
 import { reduzirImagem } from '../lib/imagem';
 import { BookCover, Icone } from './brand';
-import { CapasAchadas, naoProcurarCapa, useCapasQueFaltam } from './CapaDoLivro';
+import { CapasAchadas, capaParaDepois, naoProcurarCapa, useCapasQueFaltam } from './CapaDoLivro';
 import { Calendario } from './Calendario';
 import { TrocarVista, useVista } from './Vista';
 
@@ -261,6 +261,8 @@ export function BookForm({ livro, inicial, agir, onDone, onBack, onDeleted }: { 
         if (ok && capa !== (livro?.cover ?? null)) { await agir('capaSalvar', { livro: id, capa }); if (!capa) naoProcurarCapa(id); }
         setEnviando(false);
         if (ok) onDone(id);
+        // Salvou antes de a busca terminar: a capa chega em seguida, sem a pessoa esperar.
+        if (ok && !livro && !capa && sozinha) void capaParaDepois(id, dados, agir);
       }}>
         <section className="card capa-form">
           <BookCover title={dados.titulo || 'Sua capa'} author={dados.autor} cover={capa} />
