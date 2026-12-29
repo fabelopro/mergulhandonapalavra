@@ -236,6 +236,20 @@ const lerPrazo = (dados: Dados) => {
   return prazo;
 };
 
+/** Datas da jornada. O meio-dia de São Paulo guarda o dia certo no banco, que vive em UTC. */
+const meioDia = (dia: string | null) => (dia ? `${dia} 15:00:00` : null);
+const lerInicio = (dados: Dados) => {
+  const inicio = dataOuNulo(dados, 'inicio', 'Começo');
+  if (inicio && (inicio < '1950-01-01' || inicio > somarDias(hojeIso(), 1096))) throw new Erro('Confira a data de começo.');
+  return inicio;
+};
+const lerFim = (dados: Dados, inicio: string | null) => {
+  const fim = dataOuNulo(dados, 'fim', 'Término');
+  if (fim && fim > hojeIso()) throw new Erro('O término de um livro lido não pode ser no futuro.');
+  if (fim && inicio && fim < inicio) throw new Erro('O término vem depois do começo.');
+  return fim;
+};
+
 const dataDoPlano = (dados: Dados) => {
   const inicio = texto(dados, 'inicio', 'Início', { max: 10 });
   if (!/^\d{4}-\d{2}-\d{2}$/.test(inicio) || Number.isNaN(Date.parse(inicio)) || inicio < somarDias(hojeIso(), -366) || inicio > somarDias(hojeIso(), 31)) throw new Erro('Data de início inválida.');
@@ -255,11 +269,16 @@ export const acoesDoAluno: Record<string, (dados: Dados, u: Usuario) => Promise<
     const escolhido = statusNoBanco(opcao(dados, 'status', 'Status', ROTULOS));
     const atual = escolhido === 'concluido' ? paginas : (inteiroOuNulo(dados, 'pagina', 'Página atual', { max: paginas }) ?? 0);
     const status = atual === paginas ? 'concluido' : atual > 0 && escolhido === 'na_fila' ? 'em_jornada' : escolhido;
-    const prazo = status === 'em_jornada' ? lerPrazo(dados) : null;
+    const inicio = lerInicio(dados);
+    const naAgenda = status === 'na_fila' && inicio !== null && inicio > hojeIso();
+    const prazo = status === 'em_jornada' || naAgenda ? lerPrazo(dados) : null;
+    if (naAgenda && (!prazo || prazo < inicio!)) throw new Erro('O término vem depois do começo.');
+    if (['em_jornada', 'concluido'].includes(status) && inicio && inicio > hojeIso()) throw new Erro('Este livro já começou: escolha uma data até hoje.');
+    const fim = status === 'concluido' ? lerFim(dados, inicio) : null;
     const { id } = await semDuplicar(db.gravar(
-      `INSERT INTO user_books (tenant_id, user_id, isbn13, title, author, total_pages, current_page, status, started_at, finished_at, abandoned_at, finish_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, IF(? <> 'na_fila', UTC_TIMESTAMP(), NULL), IF(? = 'concluido', UTC_TIMESTAMP(), NULL), IF(? = 'abandonado', UTC_TIMESTAMP(), NULL), ?)`,
-      [u.tenant, u.id, isbnOuNulo(dados), texto(dados, 'titulo', 'Título', { max: 255 }), texto(dados, 'autor', 'Autor', { obrigatorio: false }) || null, paginas, atual, status, status, status, status, prazo],
+      `INSERT INTO user_books (tenant_id, user_id, isbn13, title, author, total_pages, current_page, status, started_at, finished_at, abandoned_at, start_on, finish_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, IF(? <> 'na_fila', COALESCE(?, UTC_TIMESTAMP()), NULL), IF(? = 'concluido', COALESCE(?, UTC_TIMESTAMP()), NULL), IF(? = 'abandonado', UTC_TIMESTAMP(), NULL), ?, ?)`,
+      [u.tenant, u.id, isbnOuNulo(dados), texto(dados, 'titulo', 'Título', { max: 255 }), texto(dados, 'autor', 'Autor', { obrigatorio: false }) || null, paginas, atual, status, status, meioDia(inicio), status, meioDia(fim), status, naAgenda ? inicio : null, prazo],
     ));
     return { novo: String(id) };
   },
@@ -268,6 +287,26 @@ export const acoesDoAluno: Record<string, (dados: Dados, u: Usuario) => Promise<
     const livro = await livroDaPessoa(db, u, dados);
     const paginas = inteiro(dados, 'paginas', 'Total de páginas', { min: Math.max(1, livro.current_page), max: 20_000 });
     await semDuplicar(db.gravar('UPDATE user_books SET title = ?, author = ?, isbn13 = ?, total_pages = ? WHERE id = ?', [texto(dados, 'titulo', 'Título', { max: 255 }), texto(dados, 'autor', 'Autor', { obrigatorio: false }) || null, isbnOuNulo(dados), paginas, livro.id]));
+  },
+
+  /** Começo e término, em qualquer situação: lido, em leitura ou com data para começar. */
+  async livroJornada(dados, u) {
+    const livro = await livroDaPessoa(db, u, dados);
+    const inicio = lerInicio(dados);
+    const hoje = hojeIso();
+    if (!inicio) throw new Erro('Escolha a data de começo.');
+    if (livro.status === 'concluido') {
+      if (inicio > hoje) throw new Erro('Este livro já foi lido: escolha uma data até hoje.');
+      const fim = lerFim(dados, inicio);
+      if (!fim) throw new Erro('Escolha a data de término.');
+      await db.gravar('UPDATE user_books SET started_at = ?, finished_at = ? WHERE id = ?', [meioDia(inicio), meioDia(fim), livro.id]);
+      return;
+    }
+    const prazo = lerPrazo(dados);
+    if (!prazo) throw new Erro('Escolha a data de término.');
+    if (prazo < inicio) throw new Erro('O término vem depois do começo.');
+    if (inicio > hoje) await db.gravar("UPDATE user_books SET status = 'na_fila', start_on = ?, finish_by = ?, abandoned_at = NULL WHERE id = ?", [inicio, prazo, livro.id]);
+    else await db.gravar("UPDATE user_books SET status = 'em_jornada', started_at = ?, start_on = NULL, finish_by = ?, abandoned_at = NULL WHERE id = ?", [meioDia(inicio), prazo, livro.id]);
   },
 
   async livroPrazo(dados, u) {

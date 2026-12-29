@@ -44,10 +44,10 @@ export function AvisoDoFolego({ state, agir, abrir }: { state: AppState; agir: A
   }
   if (s.aceito) return null;
   return (
-    <section className="folego-aviso" aria-label="Fôlego de leitura">
+    <section className="folego-aviso" aria-label="Agenda de leitura">
       <div>
         <h2>Muitos livros para um dia só</h2>
-        <p>Os prazos pedem <b>{s.pedem} páginas</b> por dia, e o seu fôlego é de {s.folego}.</p>
+        <p>Os prazos pedem <b>{s.pedem} páginas</b> por dia, e no seu dia cabem {s.folego}.</p>
         <Medidor trechos={s.trechos} folego={s.folego} cores={coresDe(disputam(state.books))} />
       </div>
       <div className="folego-acoes">
@@ -101,7 +101,7 @@ export function Folego({ state, agir, onBack }: { state: AppState; agir: Agir; o
 
   return (
     <>
-      <header className="topo barra"><button className="icone" onClick={onBack} aria-label="Voltar"><Icone nome="volta" /></button><h1>Fôlego de leitura</h1><span className="icone" /></header>
+      <header className="topo barra"><button className="icone" onClick={onBack} aria-label="Voltar"><Icone nome="volta" /></button><h1>Agenda de leitura</h1><span className="icone" /></header>
       {livros.length === 0 ? <section className="card empty"><h2>Nenhum livro em leitura</h2><p>Quando houver livros com prazo, eles aparecem aqui, lado a lado.</p></section> : (
         <div className="duas folego">
           <div>
@@ -125,7 +125,7 @@ export function Folego({ state, agir, onBack }: { state: AppState; agir: Agir; o
             </p>
             {temPrazo && !longe && (
               <figure className="folego-grafico">
-                <div className="folego-barras" role="img" aria-label={`Páginas por dia, de hoje até ${ultimo}. O dia mais cheio pede ${pedem}, e o seu fôlego é ${folego}.`}>
+                <div className="folego-barras" role="img" aria-label={`Páginas por dia, de hoje até ${ultimo}. O dia mais cheio pede ${pedem}, e no seu dia cabem ${folego}.`}>
                   {lista.map((b, i) => <div key={i}>{b.map((x) => <i key={x.id} style={{ height: `${(x.paginas / alto) * 100}%`, background: cor(cores.get(x.id) ?? 5) }} />)}</div>)}
                   <span className="folego-linha" style={{ bottom: `${(folego / alto) * 100}%` }}><small>{folego} por dia</small></span>
                 </div>

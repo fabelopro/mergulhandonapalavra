@@ -192,7 +192,7 @@ export default function AppShell({ modo, convite, indicacao, correio = false }: 
       {view.kind === 'missoes' && <Missions onBack={() => go('inicio')} state={state} agir={agir} />}
       {view.kind === 'plano' && <PlanoAnual state={state} agir={agir} onLer={ler} onBack={() => go('inicio')} />}
       {view.kind === 'folego' && <Folego state={state} agir={agir} onBack={() => go('inicio')} />}
-      {view.kind === 'book' && <BookDetail key={view.id} state={state} bookId={view.id} agir={agir} onBack={() => go('biblioteca')} onEdit={() => setView({ kind: 'edit-book', id: view.id })} />}
+      {view.kind === 'book' && <BookDetail key={view.id} state={state} bookId={view.id} agir={agir} onAgenda={() => { setView({ kind: 'folego' }); window.scrollTo(0, 0); }} onBack={() => go('biblioteca')} onEdit={() => setView({ kind: 'edit-book', id: view.id })} />}
       {view.kind === 'find-book' && <AcharLivro state={state} camera={view.camera} onEscolher={(inicial) => setView({ kind: 'add-book', inicial })} onBook={(id) => setView({ kind: 'book', id })} onBack={() => go('biblioteca')} />}
       {(view.kind === 'add-book' || view.kind === 'edit-book') && (
         <BookForm
@@ -391,7 +391,7 @@ function LendoTambem({ livros, onBook, onLibrary, onFolego }: { livros: Book[]; 
   const noCelular = livros.length > 4 ? 3 : 4;
   return (
     <section className={`tambem${livros.length > 1 ? ' varios' : ''}${livros.length > 2 ? ' quadro' : ''}`} aria-label="Lendo também">
-      {livros.length > 2 && <div className="linha cabeca"><h2>Lendo também</h2><button type="button" className="btn-subtle" onClick={onFolego}>Organizar leituras</button><Setas trilho={trilho} itens={livros.length} /></div>}
+      {livros.length > 2 && <div className="linha cabeca"><h2>Lendo também</h2><button type="button" className="btn-subtle" onClick={onFolego}>Agenda de leitura</button><Setas trilho={trilho} itens={livros.length} /></div>}
       <ul ref={trilho} style={{ '--n': Math.min(4, livros.length) } as React.CSSProperties}>
         {livros.map((b, i) => {
           const porDia = b.finishBy ? ritmoDoPrazo(b, b.finishBy, hojeIso()).porDia : 0;

@@ -178,7 +178,7 @@ export function Profile({ state, demo, agir, onBack, onFolego, onLogout }: { sta
       </form>
       <h2 className="block">Meta do dia</h2>
       <EscolherMeta goal={state.goal} agir={agir} />
-      <p className="muted nota-folego">É o seu fôlego: quanto cabe no seu dia, somando todos os livros. <button type="button" className="btn-subtle" onClick={onFolego}>Organizar leituras</button></p>
+      <p className="muted nota-folego">É quanto cabe no seu dia, somando todos os livros. <button type="button" className="btn-subtle" onClick={onFolego}>Abrir a agenda</button></p>
       {!demo && <Lembrete state={state} agir={agir} />}
       <h2 className="block">Tema</h2>
       <div className="seg" role="group" aria-label="Tema">

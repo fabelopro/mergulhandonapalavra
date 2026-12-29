@@ -61,7 +61,7 @@ export function aplicarLocal(s: AppState, acao: string, d: Dados): { estado: App
   switch (acao) {
     case 'livroAdicionar': {
       const id = `livro-${Date.now()}`;
-      return ok({ ...s, books: [{ id, title: d.titulo, author: d.autor, isbn: d.isbn, totalPages: d.paginas, currentPage: d.status === 'Concluído' ? d.paginas : (d.pagina ?? 0), status: d.status, rating: null, startedAt: d.status === 'Na fila' ? null : hoje, notes: [], cover: null, finishedAt: d.status === 'Concluído' ? hoje : null, finishBy: d.prazo ?? null, readToday: 0, createdAt: hoje, abandonedAt: d.status === 'Abandonado' ? hoje : null, startOn: null }, ...s.books] }, { novo: id });
+      return ok({ ...s, books: [{ id, title: d.titulo, author: d.autor, isbn: d.isbn, totalPages: d.paginas, currentPage: d.status === 'Concluído' ? d.paginas : (d.pagina ?? 0), status: d.status, rating: null, startedAt: d.status === 'Na fila' ? null : (d.inicio ?? hoje), notes: [], cover: null, finishedAt: d.status === 'Concluído' ? (d.fim ?? hoje) : null, finishBy: d.prazo ?? null, readToday: 0, createdAt: hoje, abandonedAt: d.status === 'Abandonado' ? hoje : null, startOn: d.status === 'Na fila' && d.inicio > hoje ? d.inicio : null }, ...s.books] }, { novo: id });
     }
     case 'leituraRegistrar': {
       const atual = s.books.find((b) => b.id === d.livro)!;
@@ -99,6 +99,9 @@ export function aplicarLocal(s: AppState, acao: string, d: Dados): { estado: App
         return l ? { ...b, status: ({ ler: 'Em jornada', fila: 'Na fila', pausa: 'Pausado' } as const)[l.situacao as 'ler'], finishBy: l.prazo ?? null, startOn: l.situacao === 'fila' ? l.inicio : null } : b;
       }) });
     }
+    case 'livroJornada': return ok(livro((b) => (b.status === 'Concluído'
+      ? { startedAt: d.inicio, finishedAt: d.fim }
+      : d.inicio > hoje ? { status: 'Na fila', startOn: d.inicio, finishBy: d.prazo, abandonedAt: null } : { status: 'Em jornada', startedAt: d.inicio, startOn: null, finishBy: d.prazo, abandonedAt: null })));
     case 'livroPrazo': return ok(livro(() => ({ finishBy: d.prazo ?? null })));
     case 'temaSalvar': return ok({ ...s, theme: d.tema });
     case 'bibliaPosicao': return ok({ ...s, bible: { book: d.livro, chapter: d.capitulo } });
