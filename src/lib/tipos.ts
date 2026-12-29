@@ -34,7 +34,9 @@ export interface Goal { id: string; title: string; start: string; due: string; d
 export interface VerseRef { book: string; chapter: number; verse: number }
 export interface VerseMark extends VerseRef { color: string | null; note: string }
 export interface VerseHit extends VerseRef { text: string }
-export interface StrongEntry { id: string; lemma: string; translit: string; gloss: string; count: number; portuguese: string[] }
+/** Um sentido da palavra no dicionário da UBS. `here`: é o usado no versículo aberto. `review`: tradução ainda sem revisão humana. */
+export interface Sense { terms: string[]; definition: string; uses: number; here: boolean; review: boolean }
+export interface StrongEntry { id: string; lemma: string; translit: string; gloss: string; count: number; portuguese: string[]; senses: Sense[] }
 /** Clube que a pessoa ainda pode entrar sem convite. Sem nomes nem fotos de quem está nele. */
 export interface OpenClub { id: string; name: string; cover: string; description: string; book: string; cadence: string; occupied: number; capacity: number | null }
 export interface Lesson { id: string; title: string; body: string; video: string; done: boolean }

@@ -2,7 +2,7 @@ import { BOOKS } from '../lib/bible-books';
 import type { StrongEntry, VerseHit } from '../lib/tipos';
 import { Erro } from './http';
 
-/** Busca no texto e dicionário Strong. Os dados ficam na memória do servidor, nunca vão inteiros para o aparelho. */
+/** Busca no texto e dicionário de hebraico e grego. Os dados ficam na memória do servidor, nunca vão inteiros para o aparelho. */
 
 const arquivos = import.meta.glob<{ default: string[][] }>('../../public/biblia/*.json');
 const simples = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
@@ -27,30 +27,43 @@ export async function buscarNoTexto(q: string): Promise<{ total: number; versos:
 }
 
 type Lexico = Record<string, [string, string, string, number, string[]]>;
-let strong: Promise<{ lexico: Lexico; versos: Record<string, string[][]> }> | undefined;
-const dadosStrong = () => (strong ??= Promise.all([import('../dados/strong.json'), import('../dados/strong-versos.json')]).then(([l, v]) => ({ lexico: l.default as unknown as Lexico, versos: v.default as Record<string, string[][]> })));
+/** [termos, definição, vezes, versículos em base 36, em revisão], gerado por ferramentas/dicionario.py. */
+type Dicionario = Record<string, [string[], string, number, string, number][]>;
+let strong: Promise<{ lexico: Lexico; versos: Record<string, string[][]>; dicionario: Dicionario }> | undefined;
+const dadosStrong = () => (strong ??= Promise.all([import('../dados/strong.json'), import('../dados/strong-versos.json'), import('../dados/dicionario.json')]).then(([l, v, d]) => ({ lexico: l.default as unknown as Lexico, versos: v.default as Record<string, string[][]>, dicionario: d.default as unknown as Dicionario })));
 
 const letraDe = (livro: string) => (BOOKS.findIndex((b) => b.id === livro) < 39 ? 'H' : 'G');
-const entrada = (lexico: Lexico, id: string): StrongEntry => {
+const entrada = ({ lexico, dicionario }: { lexico: Lexico; dicionario: Dicionario }, id: string, em = ''): StrongEntry => {
   const [lemma, translit, gloss, count, portuguese] = lexico[id];
-  return { id, lemma, translit, gloss, count, portuguese };
+  const lista = dicionario[id] ?? [];
+  const senses = lista.map(([terms, definition, uses, onde, review]) => ({ terms, definition, uses, here: Boolean(em) && (lista.length === 1 || ` ${onde} `.includes(` ${em} `)), review: Boolean(review) }));
+  return { id, lemma, translit, gloss, count, portuguese, senses: senses.sort((a, b) => Number(b.here) - Number(a.here)) };
 };
 
+/** Tudo o que acha uma palavra, já sem acento: `forte` é o nome e a tradução; `sentidos`, os termos do dicionário. */
+let indice: { id: string; vezes: number; forte: string; sentidos: string }[] | undefined;
+const juntar = (l: string[]) => `|${l.map(simples).join('|')}|`;
+const montarIndice = ({ lexico, dicionario }: { lexico: Lexico; dicionario: Dicionario }) => (indice ??= Object.entries(lexico).map(([id, [lema, som, , vezes, pt]]) => ({ id, vezes, forte: juntar([som, lema, ...pt]), sentidos: juntar((dicionario[id] ?? []).flatMap(([termos]) => termos)) })));
+
 export async function buscarStrong(q: string): Promise<StrongEntry[]> {
-  const { lexico } = await dadosStrong();
+  const dados = await dadosStrong();
+  const { lexico } = dados;
   const codigo = q.trim().toUpperCase().match(/^([HG])0*(\d{1,4})$/);
-  if (codigo) return lexico[codigo[1] + codigo[2]] ? [entrada(lexico, codigo[1] + codigo[2])] : [];
-  const termo = simples(q.trim());
+  if (codigo) return lexico[codigo[1] + codigo[2]] ? [entrada(dados, codigo[1] + codigo[2])] : [];
+  const termo = simples(q.trim()).replaceAll('|', '');
   if (termo.length < 2) return [];
-  const nota = ([lema, som, , , pt]: Lexico[string]) => {
-    const formas = [simples(som), simples(lema), ...pt.map(simples)];
-    return formas.includes(termo) ? 2 : termo.length > 2 && formas.some((f) => f.startsWith(termo)) ? 1 : 0;
-  };
-  return Object.entries(lexico).map(([id, e]) => ({ id, n: nota(e), vezes: e[3] })).filter((x) => x.n).sort((a, b) => b.n - a.n || b.vezes - a.vezes).slice(0, 30).map((x) => entrada(lexico, x.id));
+  // O sentido do dicionário também acha a palavra, mesmo que a Bíblia Livre traduza de outro jeito.
+  const nota = ({ forte, sentidos }: { forte: string; sentidos: string }) => (forte.includes(`|${termo}|`) ? 2 : sentidos.includes(`|${termo}|`) ? 1.5 : termo.length > 2 && forte.includes(`|${termo}`) ? 1 : 0);
+  return montarIndice(dados).map((x) => ({ id: x.id, vezes: x.vezes, n: nota(x) })).filter((x) => x.n).sort((a, b) => b.n - a.n || b.vezes - a.vezes).slice(0, 30).map((x) => entrada(dados, x.id));
 }
 
-export async function strongComVersos(id: string): Promise<{ entrada: StrongEntry; versos: VerseHit[] }> {
-  const { lexico, versos: mapa } = await dadosStrong();
+/** `em` é o versículo aberto, como "JHN 3:16": traz primeiro o sentido usado ali. */
+export async function strongComVersos(id: string, em = ''): Promise<{ entrada: StrongEntry; versos: VerseHit[] }> {
+  const dados = await dadosStrong();
+  const { lexico, versos: mapa } = dados;
+  const [, livro, cap, ver] = em.match(/^(\w{3}) (\d{1,3}):(\d{1,3})$/) ?? [];
+  const n = BOOKS.findIndex((b) => b.id === livro) + 1;
+  const lugar = n ? ((n * 200 + Number(cap)) * 200 + Number(ver)).toString(36) : '';
   if (!Object.hasOwn(lexico, id)) throw new Erro('Palavra não encontrada.', 404);
   const numero = id.slice(1);
   const lugares: [string, number, number][] = [];
@@ -61,5 +74,5 @@ export async function strongComVersos(id: string): Promise<{ entrada: StrongEntr
   // Amostra espalhada pela Bíblia, não só pelos primeiros livros.
   const passo = Math.max(1, lugares.length / 20);
   const amostra = Array.from({ length: Math.min(20, lugares.length) }, (_, i) => lugares[Math.floor(i * passo)]);
-  return { entrada: entrada(lexico, id), versos: (await Promise.all(amostra.map(async ([book, chapter, verse]) => ({ book, chapter, verse, text: await texto(book, chapter, verse) })))).filter((v) => v.text) };
+  return { entrada: entrada(dados, id, lugar), versos: (await Promise.all(amostra.map(async ([book, chapter, verse]) => ({ book, chapter, verse, text: await texto(book, chapter, verse) })))).filter((v) => v.text) };
 }

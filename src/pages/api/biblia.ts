@@ -4,12 +4,12 @@ import { rota } from '../../server/http';
 
 export const prerender = false;
 
-/** ?q= busca no texto · ?strong=G26 uma palavra · ?termo= procura no dicionário. */
+/** ?q= busca no texto · ?strong=G26&em=JHN 3:16 uma palavra · ?termo= procura no dicionário. */
 export const GET = rota(async ({ cookies, url }) => {
   const usuario = await exigirUsuario(cookies);
   limitar(`biblia:${usuario.id}`, 600);
   const ler = (campo: string) => (url.searchParams.get(campo) ?? '').slice(0, 100);
-  if (ler('strong')) return strongComVersos(ler('strong'));
+  if (ler('strong')) return strongComVersos(ler('strong'), ler('em'));
   if (ler('termo')) return { palavras: await buscarStrong(ler('termo')) };
   return buscarNoTexto(ler('q'));
 });

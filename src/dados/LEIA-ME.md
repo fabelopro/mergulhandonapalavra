@@ -1,5 +1,6 @@
-# Dados do dicionário Strong
+# Dados das palavras do original
 
 - `strong-versos.json`: códigos Strong de cada versículo, dos textos marcados TAHOT e TAGNT (STEPBible.org, Tyndale House Cambridge, CC BY 4.0).
 - `strong.json`: `[lema, transliteração, sentido curto em inglês, ocorrências, traduções em português]`. As traduções foram calculadas por alinhamento estatístico entre o texto original e a Bíblia Livre (CC BY 3.0 BR); não são de nenhum léxico publicado.
 - `public/biblia/original/*.json`: ligação de cada palavra da Bíblia Livre com o código Strong do versículo, gerada por `ferramentas/alinhar-original.py`. É um cálculo estatístico; palavra incerta fica sem ligação.
+- `dicionario.json`: sentidos e definições em português, gerado por `ferramentas/dicionario.py` a partir do UBS Dictionary of Biblical Hebrew (v0.9.4) e do UBS Dictionary of the Greek New Testament (v1.1), © United Bible Societies, 2023, https://github.com/ubsicap/ubs-open-license. Licença CC BY-SA 4.0, que vale também para este arquivo. Mudanças: marcação técnica retirada, notas longas omitidas, sentidos ligados aos versículos do app. Definições de hebraico com o último campo `1` foram traduzidas por IA na origem e a UBS recomenda revisão humana; o app avisa.

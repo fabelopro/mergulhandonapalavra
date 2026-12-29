@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { AppState, StrongEntry, VerseHit, VerseRef } from '../lib/tipos';
+import type { AppState, Sense, StrongEntry, VerseHit, VerseRef } from '../lib/tipos';
 import { BOOKS } from '../lib/bible-books';
 import { nomeDoLivro } from '../lib/plano';
 import { Gaveta } from './Gaveta';
@@ -83,9 +83,10 @@ export function Biblia({ state, agir, destino }: { state: AppState; agir: Agir; 
   const [comOriginal, setComOriginal] = useState(() => { try { return localStorage.getItem('biblia-original') !== 'nao'; } catch { return true; } });
   const [ligacoes, setLigacoes] = useState<string[] | null>(null);
   const [balao, setBalao] = useState<{ id: string; verso: number; el: HTMLElement } | null>(null);
-  const [strong, setStrong] = useState('');
+  const [strong, setStrong] = useState<{ id: string; em: string; palavra: string } | null>(null);
   const idx = BOOKS.findIndex((b) => b.id === lugar.book);
   const livro = BOOKS[idx];
+  const lugarDe = (verso: number) => `${lugar.book} ${lugar.chapter}:${verso}`;
 
   useEffect(() => {
     let atual = true;
@@ -111,7 +112,7 @@ export function Biblia({ state, agir, destino }: { state: AppState; agir: Agir; 
   }, [lugar, comOriginal]);
 
   const ir = (d: Destino) => {
-    setStrong('');
+    setStrong(null);
     setLugar(d);
     setModo('ler');
     window.scrollTo(0, 0);
@@ -196,7 +197,7 @@ export function Biblia({ state, agir, destino }: { state: AppState; agir: Agir; 
         <button className="btn-ghost" disabled={!anterior} onClick={() => anterior?.()}><Icone nome="volta" tamanho={18} /> Anterior</button>
         <button className="btn-ghost" disabled={!proximo} onClick={() => proximo?.()}>Próximo <Icone nome="avanca" tamanho={18} /></button>
       </div>
-      <p className="muted creditos">Bíblia Livre, © 2018 Diego Santos, Mario Sérgio e Marco Teles. CC BY 3.0 BR. Palavras do original: STEPBible.org, CC BY 4.0.</p>
+      <p className="muted creditos">Bíblia Livre, © 2018 Diego Santos, Mario Sérgio e Marco Teles. CC BY 3.0 BR. Palavras do original: STEPBible.org, CC BY 4.0. Significados: dicionários da UBS, © United Bible Societies, 2023, adaptados, CC BY-SA 4.0.</p>
       </div>
       <aside className="ao-lado">
       {marcados.length === 0 && <DoCapitulo comOriginal={comOriginal} marcas={state.marks.filter((m) => m.book === livro.id && m.chapter === lugar.chapter)} abrir={(m) => versos && setAberto({ ...m, text: versos[m.verse - 1] })} />}
@@ -212,8 +213,8 @@ export function Biblia({ state, agir, destino }: { state: AppState; agir: Agir; 
       )}
       </aside>
       </div>
-      {balao && <Balao key={`${balao.id}-${balao.verso}`} {...balao} aoFechar={() => setBalao(null)} marcar={() => { alternar(balao.verso); setBalao(null); }} verMais={() => { setStrong(balao.id); setBalao(null); }} />}
-      {strong && <Gaveta titulo="Palavra do original" aoFechar={() => setStrong('')}><Strong id={strong} ir={ir} /></Gaveta>}
+      {balao && <Balao key={`${balao.id}-${balao.verso}`} {...balao} em={lugarDe(balao.verso)} aoFechar={() => setBalao(null)} marcar={() => { alternar(balao.verso); setBalao(null); }} verMais={() => { setStrong({ id: balao.id, em: lugarDe(balao.verso), palavra: balao.el.textContent ?? '' }); setBalao(null); }} />}
+      {strong && <Gaveta titulo="Palavra do original" aoFechar={() => setStrong(null)}><Strong {...strong} ir={ir} /></Gaveta>}
       {partilhando && marcados.length > 0 && <PartilharVersiculo v={{ book: livro.id, chapter: lugar.chapter, verse: marcados[0], text: trecho }} nome={nomeDoTrechoMarcado} agir={agir} aoFechar={() => { setPartilhando(false); setMarcados([]); }} />}
       {aberto && <Versiculo v={aberto} marca={marcaDe(aberto)} agir={agir} aoFechar={() => { setAberto(null); setMarcados([]); }} />}
     </>
@@ -296,25 +297,40 @@ function Palavra({ p, onClick }: { p: StrongEntry; onClick: () => void }) {
   return (
     <button type="button" className="palavra-original" onClick={onClick}>
       <span lang={p.id[0] === 'H' ? 'he' : 'el'} dir="auto">{p.lemma}</span>
-      <span><strong>{p.portuguese.join(', ') || p.translit}</strong><small>{p.portuguese.length > 0 && `${p.translit} · `}{vezes(p.count)}</small></span>
+      <span><strong>{(p.senses[0]?.terms ?? p.portuguese).slice(0, 3).join(', ') || p.translit}</strong><small>{p.translit} · {vezes(p.count)}</small></span>
     </button>
   );
 }
 
 type Verbete = { entrada: StrongEntry; versos: VerseHit[] };
 const verbetes = new Map<string, Promise<Verbete>>();
-const abrirVerbete = (id: string) => {
-  if (!verbetes.has(id)) { const p: Promise<Verbete> = consultar(`strong=${id}`); p.catch(() => verbetes.delete(id)); verbetes.set(id, p); }
-  return verbetes.get(id)!;
+/** `em` é o versículo de onde a palavra foi tocada: o dicionário traz primeiro o sentido usado ali. */
+const abrirVerbete = (id: string, em = '') => {
+  const chave = `${id} ${em}`;
+  if (!verbetes.has(chave)) { const p: Promise<Verbete> = consultar(`strong=${id}&em=${encodeURIComponent(em)}`); p.catch(() => verbetes.delete(chave)); verbetes.set(chave, p); }
+  return verbetes.get(chave)!;
 };
 
-/** Balão preso à palavra tocada: o original, o som e como ele aparece em português. */
-function Balao({ id, verso, el, aoFechar, marcar, verMais }: { id: string; verso: number; el: HTMLElement; aoFechar: () => void; marcar: () => void; verMais: () => void }) {
+const semAcento = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+/**
+ * Quando o dicionário registra mais de um sentido para o mesmo versículo
+ * (Gênesis 1:2: vento ou Espírito), vem primeiro o que a tradução escolheu.
+ */
+function ordenarSentidos(senses: Sense[], palavra = ''): Sense[] {
+  const nota = (s: Sense) => {
+    const combina = Math.max(0, ...s.terms.map((t) => (!palavra ? 0 : t === palavra ? 3 : semAcento(t) === semAcento(palavra) ? 2 : palavra.length > 3 && semAcento(t).startsWith(semAcento(palavra).slice(0, 5)) ? 1 : 0)));
+    return (s.here ? 10 : 0) + combina;
+  };
+  return [...senses].sort((a, b) => nota(b) - nota(a));
+}
+
+/** Balão preso à palavra tocada: o original, o som e o que ele significa naquele versículo. */
+function Balao({ id, em, verso, el, aoFechar, marcar, verMais }: { id: string; em: string; verso: number; el: HTMLElement; aoFechar: () => void; marcar: () => void; verMais: () => void }) {
   const caixa = useRef<HTMLDivElement>(null);
   const [p, setP] = useState<StrongEntry | null>(null);
   const [erro, setErro] = useState('');
   const [lugar, setLugar] = useState<{ left: number; top: number; seta: number; acima: boolean } | null>(null);
-  useEffect(() => { let vivo = true; abrirVerbete(id).then((d) => vivo && setP(d.entrada), (e) => vivo && setErro(e.message)); return () => { vivo = false; }; }, [id]);
+  useEffect(() => { let vivo = true; abrirVerbete(id, em).then((d) => vivo && setP({ ...d.entrada, senses: ordenarSentidos(d.entrada.senses, el.textContent ?? '') }), (e) => vivo && setErro(e.message)); return () => { vivo = false; }; }, [id]);
   useLayoutEffect(() => {
     const por = () => {
       const c = caixa.current;
@@ -346,9 +362,10 @@ function Balao({ id, verso, el, aoFechar, marcar, verMais }: { id: string; verso
       {erro ? <p className="error" role="alert">{erro}</p> : !p ? <p className="procurando">Abrindo…</p> : (
         <>
           <p className="lema" lang={id[0] === 'H' ? 'he' : 'el'}>{p.lemma}</p>
-          <p className="som">{p.translit} · Strong {p.id}</p>
-          <p className="sentidos">{p.portuguese.join(', ') || el.textContent?.toLowerCase()}</p>
-          <div className="linha"><button type="button" className="btn-subtle" onClick={verMais}>Ver {vezes(p.count)} na Bíblia</button><button type="button" className="btn-subtle" onClick={marcar}>Marcar v. {verso}</button></div>
+          <p className="som">{p.translit} · {id[0] === 'H' ? 'hebraico' : 'grego'}</p>
+          <p className="sentidos">{(p.senses[0]?.terms ?? p.portuguese).slice(0, 4).join(', ') || el.textContent?.toLowerCase()}</p>
+          {p.senses[0]?.definition && <p className="definicao">{p.senses[0].definition}</p>}
+          <div className="linha"><button type="button" className="btn-subtle" onClick={verMais}>{p.senses.length > 1 ? `Ver os ${p.senses.length} sentidos` : 'Ver na Bíblia'}</button><button type="button" className="btn-subtle" onClick={marcar}>Marcar v. {verso}</button></div>
         </>
       )}
     </div>,
@@ -356,20 +373,42 @@ function Balao({ id, verso, el, aoFechar, marcar, verMais }: { id: string; verso
   );
 }
 
-function Strong({ id, ir }: { id: string; ir: (d: Destino) => void }) {
+function Sentido({ s, unico, outra }: { s: Sense; unico: boolean; outra: boolean }) {
+  return (
+    <li className={s.here && !unico ? (outra ? 'aqui outra' : 'aqui') : undefined}>
+      {s.here && !unico && <small>{outra ? 'Outra leitura deste versículo' : 'Neste versículo'}</small>}
+      <strong>{s.terms.join(', ')}</strong>
+      {s.definition && <p>{s.definition}</p>}
+      {(s.uses > 0 || s.review) && <small>{[s.uses > 0 && !unico && vezes(s.uses), s.review && 'tradução em revisão'].filter(Boolean).join(' · ')}</small>}
+    </li>
+  );
+}
+
+/** Ficha da palavra: os sentidos do dicionário e onde ela aparece. */
+function Strong({ id, em, palavra, ir }: { id: string; em?: string; palavra?: string; ir: (d: Destino) => void }) {
   const [dado, setDado] = useState<Verbete | null>(null);
   const [erro, setErro] = useState('');
-  useEffect(() => { abrirVerbete(id).then(setDado, (e) => setErro(e.message)); }, [id]);
+  const [todos, setTodos] = useState(false);
+  useEffect(() => { abrirVerbete(id, em).then(setDado, (e) => setErro(e.message)); }, [id, em]);
   if (erro) return <p className="error" role="alert">{erro}</p>;
   if (!dado) return <p className="procurando">Abrindo…</p>;
   const { entrada: p, versos } = dado;
+  const sentidos = ordenarSentidos(p.senses, palavra);
+  const visiveis = todos || sentidos.length <= 5 ? sentidos : sentidos.slice(0, 4);
   return (
     <div className="strong">
       <p className="lema" lang={p.id[0] === 'H' ? 'he' : 'el'}>{p.lemma}</p>
-      <p className="som">{p.translit} · {p.id[0] === 'H' ? 'hebraico' : 'grego'} · {p.id}</p>
-      {p.portuguese.length > 0 ? <p className="sentidos">{p.portuguese.join(', ')}</p> : <p className="muted">Sentido em inglês: {p.gloss}</p>}
-      <p className="muted">{p.portuguese.length > 0 ? 'Traduções mais comuns na Bíblia Livre, calculadas pelo app. ' : ''}Aparece {vezes(p.count)}.</p>
+      <p className="som">{p.translit} · {p.id[0] === 'H' ? 'hebraico' : 'grego'} · {vezes(p.count)}</p>
+      {p.senses.length > 0 ? (
+        <>
+          <ul className="acepcoes">{visiveis.map((s, i) => <Sentido key={i} s={s} unico={p.senses.length === 1} outra={i > 0} />)}</ul>
+          {visiveis.length < p.senses.length && <button type="button" className="btn-ghost largo" onClick={() => setTodos(true)}>Ver mais {p.senses.length - visiveis.length} sentidos</button>}
+        </>
+      ) : p.portuguese.length > 0 ? <p className="sentidos">{p.portuguese.join(', ')}</p> : <p className="muted">Sentido em inglês: {p.gloss}</p>}
+      <h3>Onde aparece</h3>
+      {p.senses.length > 0 && p.portuguese.length > 0 && <p className="muted">Na Bíblia Livre, costuma virar {p.portuguese.map((t) => `“${t}”`).join(' ou ')}.</p>}
       <ul className="trechos">{versos.map((v) => <li key={referencia(v)}><button type="button" onClick={() => ir(v)}><strong>{referencia(v)}</strong>{v.text}</button></li>)}</ul>
+      {p.senses.length > 0 && <p className="fonte">Definições: {p.id[0] === 'H' ? 'Dicionário de Hebraico Bíblico' : 'Dicionário do Grego do Novo Testamento'} da UBS, © United Bible Societies, 2023, adaptado, <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.pt-br" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>.</p>}
     </div>
   );
 }
@@ -395,7 +434,7 @@ function Busca({ ir, aoVoltar }: { ir: (d: Destino) => void; aoVoltar: () => voi
   return (
     <>
       <header className="topo barra"><button className="icone" onClick={aoVoltar} aria-label="Voltar ao texto"><Icone nome="volta" /></button><h1>Buscar na Bíblia</h1><span className="icone" /></header>
-      <div className="achar"><label className="busca"><Icone nome="busca" tamanho={20} /><input type="search" autoFocus aria-label="Buscar" placeholder={onde === 'texto' ? 'Palavra, frase ou João 3:16' : 'Amor, ágape, chesed ou G26'} value={termo} onChange={(e) => setTermo(e.target.value)} /></label></div>
+      <div className="achar"><label className="busca"><Icone nome="busca" tamanho={20} /><input type="search" autoFocus aria-label="Buscar" placeholder={onde === 'texto' ? 'Palavra, frase ou João 3:16' : 'Amor, ágape ou chesed'} value={termo} onChange={(e) => setTermo(e.target.value)} /></label></div>
       <div className="seg" role="group" aria-label="Onde buscar"><button aria-pressed={onde === 'texto'} onClick={() => setOnde('texto')}>No texto</button><button aria-pressed={onde === 'original'} onClick={() => setOnde('original')}>Hebraico e grego</button></div>
       {erro && <p className="error" role="alert" style={{ marginTop: 16 }}>{erro}</p>}
       {direto && <button className="btn largo" onClick={() => ir(direto)}>Abrir {nomeDoLivro(direto.book)} {direto.chapter}{direto.verse ? `:${direto.verse}` : ''}</button>}
