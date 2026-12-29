@@ -15,6 +15,7 @@
   --gold: #e8b84b;
   --gold-ink: #071a3a;
   --grifo: rgba(240, 190, 72, 0.55);
+  --falta: #b3261e;
   --glass: #dceaff;
   --success: #177245;
   --error: #b3261e;
@@ -920,6 +921,22 @@ a.btn-ghost { text-decoration: none; }
 .plano .amanha { margin: 2px 0 14px; }
 .plano-pe { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 54px; padding: 0; border: 0; border-top: 1px solid var(--border); background: none; color: var(--action); font-size: 15px; font-weight: 700; text-align: left; }
 [data-theme='dark'] .plano-pe { color: var(--water); }
+.plano-pe > span { flex: 1; }
+.plano-pe small { color: var(--muted); font-size: 14px; font-weight: 600; }
+.semana-plano { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); list-style: none; margin: 16px -6px 14px; padding: 0; }
+.semana-plano button { display: grid; grid-template-rows: auto 48px; place-items: center; width: 100%; padding: 0; border: 0; background: none; color: var(--text); }
+.semana-plano small { color: var(--muted); font-size: 13px; font-weight: 600; }
+.semana-plano span { display: grid; place-items: center; width: 37px; height: 37px; border: 2px solid transparent; border-radius: 50%; font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.semana-plano .depois span { border: 1.5px dashed var(--water); color: var(--muted); }
+.semana-plano .falta span { border-color: var(--falta); background: #fff; color: var(--falta); }
+.semana-plano .feito span { border: 3px solid var(--gold); background: var(--hero); color: #fff; }
+.semana-plano .hoje span { width: 46px; height: 46px; font-size: 20px; font-weight: 800; }
+.semana-plano .hoje:not(.feito) span { background: var(--gold); color: var(--gold-ink); box-shadow: 0 6px 16px rgba(154, 108, 20, 0.35); }
+.semana-plano .hoje small { color: var(--text); font-weight: 800; }
+.semana-plano [aria-pressed='true']:not(.hoje) span { box-shadow: 0 0 0 2px var(--glass), 0 0 0 4px var(--action); }
+.principal .semana-plano :is(small, .depois span) { color: #d3e2ff; }
+.principal .semana-plano .hoje small, .principal .plano-pe small { color: #fff; }
+.principal .semana-plano [aria-pressed='true']:not(.hoje) span { box-shadow: 0 0 0 2px var(--hero), 0 0 0 4px #fff; }
 .inicio .plano.principal { margin-top: 24px; background: linear-gradient(150deg, var(--hero), var(--fundo-mar)); color: #fff; }
 .principal .bar { background: rgba(255, 255, 255, 0.22) !important; }
 .principal :is(p, .dia-plano small) { color: #d3e2ff !important; }
@@ -1132,6 +1149,10 @@ a.btn-ghost { text-decoration: none; }
   .inicio .dia-plano span button { min-height: 40px; font-size: 21px; }
   .inicio .marcar { width: 52px; height: 52px; }
   .inicio .plano .plano-pe { min-height: 64px; }
+  .semana-plano { margin: 14px -8px 18px; }
+  .semana-plano button { grid-template-rows: auto 62px; }
+  .semana-plano span { width: 46px; height: 46px; font-size: 18px; }
+  .semana-plano .hoje span { width: 58px; height: 58px; font-size: 24px; }
   .inicio .lendo { grid-template-columns: 176px minmax(0, 1fr); gap: 4px 32px; margin-top: 76px; padding-bottom: 42px; align-content: space-between; }
   .inicio .lendo + .plano { margin-top: 76px; }
   .inicio .lendo :is(.cover, .cover-img) { width: 176px; height: 256px; grid-row: 1 / 3; margin-top: -78px; }

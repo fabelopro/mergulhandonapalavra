@@ -38,10 +38,31 @@ function LeituraDoPlano({ n, rotulo, state, agir, onLer }: { n: number; rotulo: 
   );
 }
 
+/** Os sete dias da semana do plano. Tocar num dia mostra a leitura dele logo acima. */
+function SemanaDoPlano({ inicio, hoje, feitos, aberto, abrir }: { inicio: string; hoje: number; feitos: Set<number>; aberto: number; abrir: (n: number) => void }) {
+  const primeiro = Math.floor((Math.max(1, Math.min(hoje, DIAS_DO_PLANO)) - 1) / 7) * 7 + 1;
+  return (
+    <ol className="semana-plano" aria-label="Semana do plano">
+      {Array.from({ length: 7 }, (_, i) => primeiro + i).filter((n) => n <= DIAS_DO_PLANO).map((n) => {
+        const data = somarDias(inicio, n - 1);
+        const [estado, fala] = feitos.has(n) ? ['feito', 'lido'] : n < hoje ? ['falta', 'falta ler'] : n === hoje ? ['', 'para ler'] : ['depois', 'ainda não chegou'];
+        return (
+          <li key={n}>
+            <button type="button" className={`${estado}${n === hoje ? ' hoje' : ''}`} aria-current={n === hoje ? 'date' : undefined} aria-pressed={n === aberto} aria-label={`${formatarDia(data, { weekday: 'long', day: 'numeric', month: 'long' })}, ${fala}`} onClick={() => abrir(n)}>
+              <small aria-hidden="true">{formatarDia(data, { weekday: 'narrow' })}</small><span aria-hidden="true">{Number(data.slice(8))}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 /** Bíblia em um ano, no Início. Sem livro em andamento, vira o destaque da tela. */
 export function PlanoNoInicio({ state, agir, onLer, onPlano, principal }: { state: AppState; agir: Agir; onLer: (d: Destino) => void; onPlano: () => void; principal: boolean }) {
   const { start, done } = state.plan;
   const hoje = hojeIso();
+  const [escolhido, setEscolhido] = useState<number | null>(null);
   const classe = `plano${principal ? ' principal' : ''}`;
   if (!start) {
     return (
@@ -59,18 +80,25 @@ export function PlanoNoInicio({ state, agir, onLer, onPlano, principal }: { stat
   const feitos = new Set(done);
   const faltando = Array.from({ length: Math.max(0, dia - 1) }, (_, i) => i + 1).filter((d) => !feitos.has(d));
   const lidoHoje = feitos.has(dia);
-  const capitulos = dia > 0 ? leituraDoDia(dia).reduce((t, x) => t + x.ate - x.de + 1, 0) : 0;
+  const acabou = done.length >= DIAS_DO_PLANO;
+  const aberto = escolhido ?? Math.max(1, dia);
+  const capitulos = leituraDoDia(aberto).reduce((t, x) => t + x.ate - x.de + 1, 0);
+  const porExtenso = formatarDia(somarDias(start, aberto - 1), { weekday: 'long', day: 'numeric', month: 'long' });
+  const rotulo = aberto !== dia ? porExtenso[0].toUpperCase() + porExtenso.slice(1) : lidoHoje ? 'Leitura de hoje feita' : `Hoje, ${capitulos} ${capitulos === 1 ? 'capítulo' : 'capítulos'}`;
   return (
     <section className={classe} aria-label="A Bíblia em um ano">
       <div>
         <div className="linha"><h2>A Bíblia em um ano</h2><span className="num">{done.length}/{DIAS_DO_PLANO}</span></div>
         <div className="bar" aria-hidden="true"><i style={{ width: `${(done.length / DIAS_DO_PLANO) * 100}%` }} /></div>
-        {dia < 1 ? <p>Começa em {formatarDia(start, { day: 'numeric', month: 'long' }).replace(/^1 /, '1º ')}, com {leituraDoDia(1).map(nomeDoTrecho).join(' e ')}.</p>
-          : done.length >= DIAS_DO_PLANO ? <p>Você leu a Bíblia inteira.</p>
-          : <LeituraDoPlano n={dia} rotulo={lidoHoje ? 'Leitura de hoje feita' : `Hoje, ${capitulos} ${capitulos === 1 ? 'capítulo' : 'capítulos'}`} state={state} agir={agir} onLer={onLer} />}
-        {lidoHoje && dia < DIAS_DO_PLANO && <p className="amanha">Amanhã: {leituraDoDia(dia + 1).map(nomeDoTrecho).join(' e ')}</p>}
+        {acabou ? <p>Você leu a Bíblia inteira.</p>
+          : dia < 1 ? <p>{escolhido ? rotulo : `Começa em ${formatarDia(start, { day: 'numeric', month: 'long' }).replace(/^1 /, '1º ')}`}, com {leituraDoDia(aberto).map(nomeDoTrecho).join(' e ')}.</p>
+          : <LeituraDoPlano key={aberto} n={aberto} rotulo={rotulo} state={state} agir={agir} onLer={onLer} />}
+        {lidoHoje && aberto === dia && dia < DIAS_DO_PLANO && <p className="amanha">Amanhã: {leituraDoDia(dia + 1).map(nomeDoTrecho).join(' e ')}</p>}
       </div>
-      <button className="plano-pe" onClick={onPlano}><span>{faltando.length ? `${faltando.length} ${faltando.length === 1 ? 'dia' : 'dias'} para recuperar` : dia > 0 ? 'Você está em dia' : 'Ver o calendário'}</span><Icone nome="calendario" tamanho={20} /></button>
+      <div className="plano-base">
+        {!acabou && <SemanaDoPlano inicio={start} hoje={n} feitos={feitos} aberto={escolhido ?? dia} abrir={(d) => setEscolhido(d === dia ? null : d)} />}
+        <button className="plano-pe" onClick={onPlano}><span>Plano de ação</span>{dia > 0 && !acabou && <small>{faltando.length ? `${faltando.length} ${faltando.length === 1 ? 'dia' : 'dias'} para recuperar` : 'Você está em dia'}</small>}<Icone nome="avanca" tamanho={20} /></button>
+      </div>
     </section>
   );
 }
@@ -92,7 +120,7 @@ export function PlanoAnual({ state, agir, onLer, onBack }: { state: AppState; ag
   const proximos = Array.from({ length: 21 }, (_, i) => n + 1 + i).filter((d) => d <= DIAS_DO_PLANO);
   return (
     <>
-      <header className="topo barra"><button className="icone" onClick={onBack} aria-label="Voltar para o Início"><Icone nome="volta" /></button><h1>A Bíblia em um ano</h1><span className="icone" /></header>
+      <header className="topo barra"><button className="icone" onClick={onBack} aria-label="Voltar para o Início"><Icone nome="volta" /></button><h1>Plano de ação</h1><span className="icone" /></header>
       <div className="duas">
         <div>
       <Calendario
