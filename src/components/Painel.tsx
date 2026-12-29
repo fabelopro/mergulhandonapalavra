@@ -25,7 +25,7 @@ const lugar = (i: { igreja?: string | null; igrejaNome?: string | null; cidade?:
 };
 const SITUACAO: Record<string, string> = { draft: 'Rascunho', open: 'Aberto', closed: 'Encerrado', archived: 'Arquivado' };
 const CARGO: Record<string, string> = { lider: 'Líder de ministério', secretaria: 'Secretaria' };
-const STATUS_LIVRO: Record<string, string> = { na_fila: 'Na fila', em_jornada: 'Em jornada', concluido: 'Concluído', pausado: 'Pausado' };
+const STATUS_LIVRO: Record<string, string> = { na_fila: 'Na fila', em_jornada: 'Em jornada', concluido: 'Concluído', pausado: 'Pausado', abandonado: 'Abandonado' };
 
 /** Busca com recarga. Ignora resposta velha quando o filtro muda no meio. */
 function useDados<T>(acao: string, dados: Record<string, unknown> = {}) {

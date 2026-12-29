@@ -19,7 +19,7 @@ const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
  * Aumente a cada mudança no schema.sql. O arquivo inteiro roda de novo: tabela
  * nova entra sozinha; coluna nova em tabela existente exige ALTER em `migrate`.
  */
-const SCHEMA_VERSION = 7;
+const SCHEMA_VERSION = 8;
 
 let pool: mysql.Pool | null = null;
 let ready: Promise<void> | null = null;
@@ -73,6 +73,8 @@ async function migrate(): Promise<void> {
     await colunaNova('clubs', 'category', "ENUM('celula','negocios','estudo','ministerio') NULL COMMENT 'Define a ilustração da capa' AFTER description");
     if (anterior > 0 && anterior < 6) await connection.query("UPDATE clubs SET category = CASE WHEN name LIKE '%célula%' THEN 'celula' WHEN name LIKE '%negócio%' THEN 'negocios' WHEN name LIKE '%ministério%' OR name LIKE '%lideran%' THEN 'ministerio' ELSE 'estudo' END WHERE category IS NULL");
     await colunaNova('user_books', 'finish_by', "DATE NULL COMMENT 'Até quando a pessoa quer terminar' AFTER finished_at");
+    await colunaNova('user_books', 'abandoned_at', "DATETIME NULL COMMENT 'Quando deixou o livro; vazio se retomar' AFTER finish_by");
+    if (anterior > 0 && anterior < 8) await connection.query("ALTER TABLE user_books MODIFY COLUMN status ENUM('na_fila','em_jornada','concluido','pausado','abandonado') NOT NULL DEFAULT 'na_fila'");
     await colunaNova('churches', 'social_url', "VARCHAR(500) NULL COMMENT 'Perfil da igreja para compartilhar' AFTER state");
     // Pontos: quem já tinha história recebe pelos valores novos.
     if (anterior > 0 && anterior < 4) {

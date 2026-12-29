@@ -4,7 +4,7 @@ import { formatarDia, hojeIso, inicioDaSemana, somarDias } from '../lib/datas';
 import { DIAS_DO_PLANO, leituraDoDia, nomeDoTrecho } from '../lib/plano';
 import { FIM_DA_MISSAO_DO_VERSICULO, versoDoDia } from '../lib/versiculos';
 import { nivelDe, PONTOS, sequencia } from '../lib/pontos';
-import { livrosDaMeta } from '../lib/ritmo';
+import { LivrosDoAno } from './LivrosDoAno';
 import type { Destino } from './Biblia';
 import { Garrafa } from './Garrafa';
 import { Calendario } from './Calendario';
@@ -207,8 +207,6 @@ export function Missions({ state, agir, onBack }: { onBack: () => void; state: A
   const naSemana = Array.from({ length: 7 }, (_, i) => somarDias(segunda, i));
   const [feito, total] = metaDeHoje(state).split('/');
   const parte = Math.min(1, (state.goal.kind === 'pages' ? state.goal.todayPages : state.goal.todayMinutes) / Math.max(1, state.goal.value));
-  const ano = hoje.slice(0, 4);
-  const livrosNoAno = livrosDaMeta(state.books, ano);
   const conquistas = [...state.achievements].sort((a, b) => Number(b.unlocked) - Number(a.unlocked) || b.progress / b.target - a.progress / a.target);
   return (
     <>
@@ -257,12 +255,7 @@ export function Missions({ state, agir, onBack }: { onBack: () => void; state: A
           <ol aria-hidden="true">{naSemana.map((d, i) => <li key={d} className={feitos.has(d) ? 'feito' : d === hoje ? 'hoje' : ''}>{'STQQSSD'[i]}</li>)}</ol>
           <small className="o-que-conta">Conta o dia em que você lê, segue o plano da Bíblia ou espalha a Palavra.</small>
         </div>
-        {state.yearGoal && (
-          <div className="semana inteira">
-            <p>Livros em {ano} <span className="num">{livrosNoAno}/{state.yearGoal}</span></p>
-            <div className="bar" aria-hidden="true"><i style={{ width: `${Math.min(100, (livrosNoAno / state.yearGoal) * 100)}%` }} /></div>
-          </div>
-        )}
+        <LivrosDoAno livros={state.books} />
       </section>
 
       {conquistas.length > 0 && (

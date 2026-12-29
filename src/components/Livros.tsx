@@ -13,7 +13,7 @@ import { TrocarVista, useVista } from './Vista';
 
 export type Agir = (acao: string, dados?: Record<string, unknown>) => Promise<any>;
 
-export const STATUSES: BookStatus[] = ['Na fila', 'Em jornada', 'Concluído', 'Pausado'];
+export const STATUSES: BookStatus[] = ['Na fila', 'Em jornada', 'Concluído', 'Pausado', 'Abandonado'];
 const parte = (b: Book) => `${Math.min(100, (b.currentPage / b.totalPages) * 100)}%`;
 /** Páginas por dia de leitura neste livro, nos últimos 30 dias em que leu. */
 export const ritmoDe = (state: AppState, livro: Book) => {
@@ -112,7 +112,7 @@ export function Library({ state, agir, onBook, onAdd, onScan, onSessions }: { st
                     <span className="grow">
                       <strong>{b.title}</strong>
                       <small>{b.author}</small>
-                      <span className="linha"><span>{b.status === 'Em jornada' || b.status === 'Pausado' ? `${b.status === 'Pausado' ? 'Pausado, faltam' : 'Faltam'} ${b.totalPages - b.currentPage} páginas` : b.status === 'Na fila' ? `Na fila, ${b.totalPages} páginas` : b.rating ? <Estrelas nota={b.rating} /> : 'Concluído'}</span><span className="num">{porcento(b)}%</span></span>
+                      <span className="linha"><span>{b.status === 'Em jornada' || b.status === 'Pausado' ? `${b.status === 'Pausado' ? 'Pausado, faltam' : 'Faltam'} ${b.totalPages - b.currentPage} páginas` : b.status === 'Na fila' ? `Na fila, ${b.totalPages} páginas` : b.status === 'Abandonado' ? `Abandonado na página ${b.currentPage}` : b.rating ? <Estrelas nota={b.rating} /> : 'Concluído'}</span><span className="num">{porcento(b)}%</span></span>
                       <span className="bar" aria-hidden="true"><i style={{ width: parte(b) }} /></span>
                     </span>
                     <Icone nome="avanca" tamanho={18} />
@@ -210,7 +210,7 @@ export function BookDetail({ state, bookId, agir, onBack, onEdit }: { state: App
         )}
         {!mudou && livro.status === 'Em jornada' && (
           <p className="prazo-linha">
-            {doPrazo ? <span>{doPrazo.vencido ? `O prazo era ${diaCurto(livro.finishBy!)}` : <><b>{paginas(doPrazo.porDia)}</b> por dia até {diaCurto(livro.finishBy!)}</>}</span> : state.yearGoal ? <span className="muted">Com prazo, este livro conta na sua meta do ano.</span> : null}
+            {doPrazo ? <span>{doPrazo.vencido ? `O prazo era ${diaCurto(livro.finishBy!)}` : <><b>{paginas(doPrazo.porDia)}</b> por dia até {diaCurto(livro.finishBy!)}</>}</span> : <span className="muted">Com prazo, ele conta nos livros lidos do ano.</span>}
             <button type="button" className="btn-subtle" onClick={perguntar}>{!doPrazo ? 'Em quanto tempo você quer ler?' : doPrazo.vencido ? 'Novo prazo' : 'Mudar'}</button>
           </p>
         )}
@@ -312,7 +312,7 @@ export function BookForm({ livro, inicial, agir, onDone, onBack, onDeleted }: { 
         {!livro && (
           <section className="grupo campos">
             <label><span>Status</span><select value={status} onChange={(e) => setStatus(e.target.value as BookStatus)}>{STATUSES.map((s) => <option key={s}>{s}</option>)}</select></label>
-            {(status === 'Em jornada' || status === 'Pausado') && <label><span>Página onde está</span><input name="pagina" type="number" inputMode="numeric" min={0} placeholder="0" /></label>}
+            {(status === 'Em jornada' || status === 'Pausado' || status === 'Abandonado') && <label><span>Página onde está</span><input name="pagina" type="number" inputMode="numeric" min={0} placeholder="0" /></label>}
           </section>
         )}
         {!livro && status === 'Em jornada' && tamanho.total > tamanho.atual && (

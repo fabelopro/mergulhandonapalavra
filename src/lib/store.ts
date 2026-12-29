@@ -18,7 +18,7 @@ function seedState(): AppState {
     goal: { kind: 'pages', value: 20, own: { kind: 'pages', value: 20 }, todayPages: 10, todayMinutes: 0 },
     books: [{
       id: 'vida-intelectual', title: 'A vida intelectual: seu espírito, suas condições, seus métodos', author: 'Antonin-Dalmace Sertillanges',
-      isbn: '9788594090195', totalPages: 217, currentPage: 50, status: 'Em jornada', rating: 5, startedAt: somarDias(hoje, -1), notes: [], cover: null, finishedAt: null, finishBy: null, readToday: 0,
+      isbn: '9788594090195', totalPages: 217, currentPage: 50, status: 'Em jornada', rating: 5, startedAt: somarDias(hoje, -1), notes: [], cover: null, finishedAt: null, finishBy: null, readToday: 0, createdAt: somarDias(hoje, -1), abandonedAt: null,
     }],
     clubs: [
       { id: 'clube-celula', cover: '/clubes/celula.webp', name: 'Clube da célula', book: 'Célula forte', cadence: 'Segundas · online', occupied: 1, capacity: null, members: [{ name: 'Fabio', photo: null, crop: null }], next: null, week: null },
@@ -28,7 +28,7 @@ function seedState(): AppState {
     profiles: [],
     courses: [],
     messages: [],
-    events: [], banners: [], store: null, shares: [], achievements: [], celebrate: [], plan: { start: null, done: [] }, marks: [], yearGoal: 12, goals: [], reminder: null, mail: { on: false, verified: false },
+    events: [], banners: [], store: null, shares: [], achievements: [], celebrate: [], plan: { start: null, done: [] }, marks: [], goals: [], reminder: null, mail: { on: false, verified: false },
     missions: [{ date: somarDias(hoje, -2), done: true }, { date: somarDias(hoje, -1), done: true }],
     bible: { book: 'PSA', chapter: 1 },
     theme: 'light',
@@ -60,24 +60,23 @@ export function aplicarLocal(s: AppState, acao: string, d: Dados): { estado: App
   switch (acao) {
     case 'livroAdicionar': {
       const id = `livro-${Date.now()}`;
-      return ok({ ...s, books: [{ id, title: d.titulo, author: d.autor, isbn: d.isbn, totalPages: d.paginas, currentPage: d.status === 'Concluído' ? d.paginas : (d.pagina ?? 0), status: d.status, rating: null, startedAt: d.status === 'Na fila' ? null : hoje, notes: [], cover: null, finishedAt: d.status === 'Concluído' ? hoje : null, finishBy: d.prazo ?? null, readToday: 0 }, ...s.books] }, { novo: id });
+      return ok({ ...s, books: [{ id, title: d.titulo, author: d.autor, isbn: d.isbn, totalPages: d.paginas, currentPage: d.status === 'Concluído' ? d.paginas : (d.pagina ?? 0), status: d.status, rating: null, startedAt: d.status === 'Na fila' ? null : hoje, notes: [], cover: null, finishedAt: d.status === 'Concluído' ? hoje : null, finishBy: d.prazo ?? null, readToday: 0, createdAt: hoje, abandonedAt: d.status === 'Abandonado' ? hoje : null }, ...s.books] }, { novo: id });
     }
     case 'leituraRegistrar': {
       const atual = s.books.find((b) => b.id === d.livro)!;
       const alvo = Math.min(d.pagina, atual.totalPages);
       const status: BookStatus = alvo >= atual.totalPages ? 'Concluído' : atual.status === 'Pausado' ? 'Pausado' : 'Em jornada';
-      return ok(contarDia({ ...livro(() => ({ currentPage: alvo, status, finishedAt: status === 'Concluído' ? hoje : null })), sessions: [{ date: hoje, book: atual.title, pages: Math.max(0, alvo - atual.currentPage), minutes: d.minutos || 0 }, ...s.sessions], goal: { ...s.goal, todayPages: s.goal.todayPages + Math.max(0, alvo - atual.currentPage), todayMinutes: s.goal.todayMinutes + (d.minutos || 0) } }));
+      return ok(contarDia({ ...livro(() => ({ currentPage: alvo, status, finishedAt: status === 'Concluído' ? hoje : null, abandonedAt: null })), sessions: [{ date: hoje, book: atual.title, pages: Math.max(0, alvo - atual.currentPage), minutes: d.minutos || 0 }, ...s.sessions], goal: { ...s.goal, todayPages: s.goal.todayPages + Math.max(0, alvo - atual.currentPage), todayMinutes: s.goal.todayMinutes + (d.minutos || 0) } }));
     }
     case 'livroEditar': return ok(livro(() => ({ title: d.titulo, author: d.autor, isbn: d.isbn, totalPages: d.paginas })));
     case 'livroExcluir': return ok({ ...s, books: s.books.filter((b) => b.id !== d.livro) });
     case 'capaSalvar': return ok(livro(() => ({ cover: d.capa })));
     case 'fotoEnquadrar': return ok({ ...s, user: { ...s.user, crop: d.crop } });
-    case 'livroStatus': return ok(livro(() => ({ status: d.status })));
+    case 'livroStatus': return ok(livro((b) => ({ status: d.status, finishedAt: d.status === 'Concluído' ? (b.finishedAt ?? hoje) : null, abandonedAt: d.status === 'Abandonado' ? hoje : null })));
     case 'notaAdicionar': return ok(livro((b) => ({ notes: [...b.notes, { id: `n${Date.now()}`, page: b.currentPage, text: d.texto, date: hoje }] })));
     case 'perfilSalvar': return ok({ ...s, user: { ...s.user, name: d.nome } });
     case 'fotoSalvar': return ok({ ...s, user: { ...s.user, photo: d.foto, crop: d.crop ?? null } });
     case 'livroAvaliar': return ok(livro(() => ({ rating: d.nota })));
-    case 'metaAnoSalvar': return ok({ ...s, yearGoal: d.livros });
     case 'planoComecar': return ok({ ...s, plan: { start: d.inicio, done: [] } });
     case 'planoMarcar': return ok(d.lido === false ? { ...s, plan: { ...s.plan, done: s.plan.done.filter((n) => n !== d.dia) } } : contarDia({ ...s, plan: { ...s.plan, done: [...s.plan.done, d.dia] } }));
     case 'missaoReflexao': return ok({ ...s, missions: s.missions.map((m) => (m.date === d.dia ? { ...m, reflection: d.texto || null } : m)) });

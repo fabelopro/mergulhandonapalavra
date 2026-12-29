@@ -54,7 +54,7 @@ async function itemEditavel(u: Usuario, tabela: 'courses' | 'clubs' | 'events', 
   return linha;
 }
 
-const NOME_DO_STATUS: Record<string, string> = { na_fila: 'Na fila', em_jornada: 'Em jornada', concluido: 'Concluído', pausado: 'Pausado' };
+const NOME_DO_STATUS: Record<string, string> = { na_fila: 'Na fila', em_jornada: 'Em jornada', concluido: 'Concluído', pausado: 'Pausado', abandonado: 'Abandonado' };
 const ATIVIDADE = `SELECT user_id, logged_on AS dia FROM reading_logs WHERE logged_on >= ?
   UNION SELECT c.user_id, m.mission_date AS dia FROM mission_completions c JOIN daily_missions m ON m.id = c.mission_id WHERE m.mission_date >= ?`;
 

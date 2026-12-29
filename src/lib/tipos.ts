@@ -1,5 +1,5 @@
 export type Papel = 'master' | 'moderador' | 'aluno';
-export type BookStatus = 'Na fila' | 'Em jornada' | 'Concluído' | 'Pausado';
+export type BookStatus = 'Na fila' | 'Em jornada' | 'Concluído' | 'Pausado' | 'Abandonado';
 
 /** Enquadramento da foto no vidro: x e y de -1 a 1, zoom de 1 a 3, a = largura/altura. */
 export interface Crop { x: number; y: number; zoom: number; a: number }
@@ -12,6 +12,7 @@ export interface Book {
   status: BookStatus; rating: number | null; startedAt: string | null; finishedAt: string | null; notes: BookNote[]; cover: string | null;
   /** Até quando a pessoa quer terminar, e as páginas dele lidas hoje. */
   finishBy: string | null; readToday: number;
+  createdAt: string; abandonedAt: string | null;
 }
 /** Livro achado nas bases públicas. */
 export interface FoundBook { isbn: string; title: string; author: string; pages: number | null; cover: string | null }
@@ -73,7 +74,6 @@ export interface AppState {
   /** Plano anual: começo e dias já lidos. */
   plan: { start: string | null; done: number[] };
   marks: VerseMark[];
-  yearGoal: number | null;
   /** Objetivos da pessoa. A liderança nunca vê. */
   goals: Goal[];
   reminder: string | null;

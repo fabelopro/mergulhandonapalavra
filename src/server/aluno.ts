@@ -16,7 +16,7 @@ import { correioLigado } from './correio';
 import { acoesDeLembrete } from './lembretes';
 import { dataOuNulo, Erro, inteiro, inteiroOuNulo, opcao, texto, type Dados } from './http';
 
-const STATUS: Record<string, BookStatus> = { na_fila: 'Na fila', em_jornada: 'Em jornada', concluido: 'Concluído', pausado: 'Pausado' };
+const STATUS: Record<string, BookStatus> = { na_fila: 'Na fila', em_jornada: 'Em jornada', concluido: 'Concluído', pausado: 'Pausado', abandonado: 'Abandonado' };
 const statusNoBanco = (rotulo: BookStatus) => Object.keys(STATUS).find((k) => STATUS[k] === rotulo)!;
 const ROTULOS = Object.values(STATUS);
 export const FORMATOS: Record<string, string> = { online: 'online', presencial: 'presencial', hibrido: 'híbrido' };
@@ -80,7 +80,7 @@ export async function estadoDoAluno(u: Usuario): Promise<AppState> {
       [u.id],
     ),
     db.linhas('SELECT m.id, m.title, m.body, DATE(CONVERT_TZ(m.sent_at, "+00:00", "-03:00")) AS dia, r.read_at IS NOT NULL AS lida FROM message_recipients r JOIN messages m ON m.id = r.message_id WHERE r.user_id = ? ORDER BY m.id DESC LIMIT 50', [u.id]),
-    db.linhas("SELECT setting_key, setting_value FROM user_settings WHERE user_id = ? AND setting_key IN ('tema','biblia','boasvindas','metaAno','plano','lembrete')", [u.id]),
+    db.linhas("SELECT setting_key, setting_value FROM user_settings WHERE user_id = ? AND setting_key IN ('tema','biblia','boasvindas','plano','lembrete')", [u.id]),
     db.linhas('SELECT l.logged_on AS dia, b.title AS livro, SUM(l.pages_read) AS paginas, COALESCE(SUM(l.minutes), 0) AS minutos FROM reading_logs l JOIN user_books b ON b.id = l.user_book_id WHERE l.user_id = ? AND l.logged_on >= ? GROUP BY l.logged_on, b.id, b.title ORDER BY l.logged_on DESC LIMIT 1000', [u.id, somarDias(hoje, -400)]),
     db.linhas("SELECT e.* FROM club_members m JOIN club_meetings e ON e.club_id = m.club_id WHERE m.user_id = ? AND m.status = 'active' AND e.starts_at > UTC_TIMESTAMP() - INTERVAL 3 HOUR ORDER BY e.starts_at LIMIT 100", [u.id]),
     db.linhas(
@@ -118,6 +118,7 @@ export async function estadoDoAluno(u: Usuario): Promise<AppState> {
     books: livros.map((l) => ({
       id: String(l.id), title: l.title, author: l.author ?? '', isbn: l.isbn13 ?? '', totalPages: l.total_pages ?? 1, currentPage: l.current_page,
       status: STATUS[l.status], rating: l.rating, startedAt: l.started_at ? utcParaLocal(l.started_at).slice(0, 10) : null, finishedAt: l.status === 'concluido' && l.finished_at ? utcParaLocal(l.finished_at).slice(0, 10) : null, cover: l.capa ? `/api/capa/${l.id}?v=${l.capa}` : null,
+      createdAt: utcParaLocal(l.created_at).slice(0, 10), abandonedAt: l.status === 'abandonado' && l.abandoned_at ? utcParaLocal(l.abandoned_at).slice(0, 10) : null,
       finishBy: l.finish_by ?? null, readToday: Number(lidosHoje.find((x) => x.id === l.id)?.n ?? 0),
       notes: notas.filter((n) => n.user_book_id === l.id).map((n) => ({ id: String(n.id), page: n.page, text: n.body, date: n.dia })),
     })),
@@ -136,7 +137,6 @@ export async function estadoDoAluno(u: Usuario): Promise<AppState> {
     goals: objetivos.lista,
     plan: { start: inicioDoPlano, done: inicioDoPlano ? plano.filter((p) => p.plan_year === Number(inicioDoPlano.slice(0, 4))).map((p) => p.day_number) : [] },
     marks: [...marcas.values()],
-    yearGoal: ajuste('metaAno') ?? null,
     reminder: (ajuste('lembrete') as { hora?: string } | null)?.hora ?? null,
     mail: { on: correioLigado(), verified: Boolean(conta!.email_verified_at) },
     openClubs: abertos.map((c) => ({ id: String(c.id), name: c.name, cover: c.cover_url ?? capaDoTipo(c.category), description: c.description ?? '', book: c.book_title ?? '', cadence: encontroDoClube(c), occupied: c.ocupadas, capacity: c.capacity })),
@@ -257,9 +257,9 @@ export const acoesDoAluno: Record<string, (dados: Dados, u: Usuario) => Promise<
     const status = atual === paginas ? 'concluido' : atual > 0 && escolhido === 'na_fila' ? 'em_jornada' : escolhido;
     const prazo = status === 'em_jornada' ? lerPrazo(dados) : null;
     const { id } = await semDuplicar(db.gravar(
-      `INSERT INTO user_books (tenant_id, user_id, isbn13, title, author, total_pages, current_page, status, started_at, finished_at, finish_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, IF(? <> 'na_fila', UTC_TIMESTAMP(), NULL), IF(? = 'concluido', UTC_TIMESTAMP(), NULL), ?)`,
-      [u.tenant, u.id, isbnOuNulo(dados), texto(dados, 'titulo', 'Título', { max: 255 }), texto(dados, 'autor', 'Autor', { obrigatorio: false }) || null, paginas, atual, status, status, status, prazo],
+      `INSERT INTO user_books (tenant_id, user_id, isbn13, title, author, total_pages, current_page, status, started_at, finished_at, abandoned_at, finish_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, IF(? <> 'na_fila', UTC_TIMESTAMP(), NULL), IF(? = 'concluido', UTC_TIMESTAMP(), NULL), IF(? = 'abandonado', UTC_TIMESTAMP(), NULL), ?)`,
+      [u.tenant, u.id, isbnOuNulo(dados), texto(dados, 'titulo', 'Título', { max: 255 }), texto(dados, 'autor', 'Autor', { obrigatorio: false }) || null, paginas, atual, status, status, status, status, prazo],
     ));
     return { novo: String(id) };
   },
@@ -272,7 +272,7 @@ export const acoesDoAluno: Record<string, (dados: Dados, u: Usuario) => Promise<
 
   async livroPrazo(dados, u) {
     const livro = await livroDaPessoa(db, u, dados);
-    // O prazo vem antes de terminar: é ele que faz o livro contar na meta do ano.
+    // O prazo vem antes de terminar: é ele que faz o livro contar como lido no ano.
     if (livro.status === 'concluido') throw new Erro('Este livro já foi concluído.');
     await db.gravar('UPDATE user_books SET finish_by = ? WHERE id = ?', [lerPrazo(dados), livro.id]);
   },
@@ -297,7 +297,7 @@ export const acoesDoAluno: Record<string, (dados: Dados, u: Usuario) => Promise<
       const fim = livro.total_pages && alvo >= livro.total_pages;
       await tx.gravar('INSERT INTO reading_logs (tenant_id, user_id, user_book_id, page_from, page_to, pages_read, minutes, logged_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [u.tenant, u.id, livro.id, livro.current_page, alvo, Math.max(0, alvo - livro.current_page), minutos || null, hojeIso()]);
       await tx.gravar(
-        `UPDATE user_books SET current_page = ?, status = ?, started_at = COALESCE(started_at, UTC_TIMESTAMP()), finished_at = ${fim ? 'COALESCE(finished_at, UTC_TIMESTAMP())' : 'NULL'} WHERE id = ?`,
+        `UPDATE user_books SET current_page = ?, status = ?, started_at = COALESCE(started_at, UTC_TIMESTAMP()), finished_at = ${fim ? 'COALESCE(finished_at, UTC_TIMESTAMP())' : 'NULL'}, abandoned_at = NULL WHERE id = ?`,
         [alvo, fim ? 'concluido' : livro.status === 'pausado' ? 'pausado' : 'em_jornada', livro.id],
       );
       return alvo > livro.current_page || minutos > 0;
@@ -307,7 +307,7 @@ export const acoesDoAluno: Record<string, (dados: Dados, u: Usuario) => Promise<
 
   async livroStatus(dados, u) {
     const status = statusNoBanco(opcao(dados, 'status', 'Status', ROTULOS));
-    await db.gravar("UPDATE user_books SET status = ?, finished_at = IF(? = 'concluido', COALESCE(finished_at, UTC_TIMESTAMP()), NULL) WHERE id = ? AND user_id = ?", [status, status, inteiro(dados, 'livro', 'Livro', ID), u.id]);
+    await db.gravar("UPDATE user_books SET status = ?, finished_at = IF(? = 'concluido', COALESCE(finished_at, UTC_TIMESTAMP()), NULL), abandoned_at = IF(? = 'abandonado', COALESCE(abandoned_at, UTC_TIMESTAMP()), NULL) WHERE id = ? AND user_id = ?", [status, status, status, inteiro(dados, 'livro', 'Livro', ID), u.id]);
   },
 
   async notaAdicionar(dados, u) {
@@ -408,10 +408,6 @@ export const acoesDoAluno: Record<string, (dados: Dados, u: Usuario) => Promise<
     if (u.papel === 'aluno') throw new Erro('Só a liderança indica o app.', 403);
     const codigo = await codigoDeIndicacao(u);
     return { caminho: `/indicacao/${codigo}`, total: (await db.uma('SELECT COUNT(*) AS n FROM users WHERE referred_by = ? AND tenant_id = ? AND deleted_at IS NULL', [u.id, u.tenant]))!.n };
-  },
-
-  async metaAnoSalvar(dados, u) {
-    await salvarAjuste(u, 'metaAno', dados.livros === null ? null : inteiro(dados, 'livros', 'Livros no ano', { min: 1, max: 365 }));
   },
 
   async eventoParticipar(dados, u) {

@@ -41,6 +41,7 @@
   --serie-concluido: #0f9f8f;
   --serie-fila: #7fb0ff;
   --serie-pausado: #e0674a;
+  --serie-abandonado: #8b93a7;
   --marca-agua: #cfe3ff;
   --marca-folha: #cdeeda;
   --marca-coral: #ffd9cf;
@@ -1000,10 +1001,20 @@ a.btn-ghost { text-decoration: none; }
 .opcao-livro { display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 8px 0; border-top: 1px solid var(--border); font-size: 16px; line-height: 1.35; cursor: pointer; }
 .opcao-livro input { flex: none; width: 24px; height: 24px; margin: 0; accent-color: var(--action); }
 .opcao-livro small { display: block; color: var(--muted); font-size: 14px; }
-.meta-ano { margin: 16px 4px 0; }
-.meta-ano p { margin: 0 0 8px; }
-.meta-ano b { font-family: var(--font-serif); font-size: 26px; font-weight: 600; font-variant-numeric: lining-nums; }
-.meta-ano small { display: block; margin-top: 10px; color: var(--muted); font-size: 14px; line-height: 1.45; }
+.objetivos .livros-ano { grid-column: 1 / -1; }
+.livros-ano h2 { margin: 0; font-size: 16px; font-weight: 700; }
+.livros-ano .lidos-de { display: flex; align-items: baseline; gap: 10px; margin: 10px 0 12px; }
+.livros-ano .lidos-de b { font-family: var(--font-serif); font-size: 58px; line-height: 1; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: lining-nums; }
+.livros-ano .lidos-de span { font-size: 17px; font-weight: 600; line-height: 1.35; }
+.barra-ano { display: flex; gap: 2px; height: 12px; border-radius: 6px; overflow: hidden; background: var(--glass); }
+.barra-ano i { display: block; height: 100%; }
+.barra-ano .lidos { background: var(--serie-concluido); }
+.barra-ano .abandonados { background: var(--serie-abandonado); }
+.livros-ano ul { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 12px 0 0; padding: 0; list-style: none; font-size: 16px; }
+.livros-ano li::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%; background: var(--glass); box-shadow: inset 0 0 0 1.5px var(--serie-fila); }
+.livros-ano li.abandonados::before { background: var(--serie-abandonado); box-shadow: none; }
+.livros-ano small { display: block; margin-top: 12px; color: var(--muted); font-size: 14px; line-height: 1.45; }
+.numeros-meus .livros-ano { margin-bottom: 26px; padding-bottom: 24px; border-bottom: 1px solid var(--border); }
 .nota-livros { margin: 10px 0 0; font-size: 14px; }
 .ideias { display: flex; gap: 8px; margin: 4px -20px 18px; padding: 2px 20px; overflow-x: auto; scrollbar-width: none; }
 .ideias .chip { flex: none; }

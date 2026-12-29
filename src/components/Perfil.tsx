@@ -5,7 +5,7 @@ import { reduzirImagem } from '../lib/imagem';
 import { baixarAgenda } from '../lib/agenda';
 import { hojeIso } from '../lib/datas';
 import { nivelDe } from '../lib/pontos';
-import { livrosDaMeta } from '../lib/ritmo';
+import { LivrosDoAno } from './LivrosDoAno';
 import { Helmet, Icone } from './brand';
 import type { Agir } from './Livros';
 import { Objetivos } from './Objetivos';
@@ -104,6 +104,7 @@ function Numeros({ state }: { state: AppState }) {
   for (const b of state.books) valores[b.status] = (valores[b.status] ?? 0) + 1;
   return (
     <section className="card numeros-meus" aria-label="Meus números">
+      <LivrosDoAno livros={state.books} />
       <Rosca valores={valores} lidas={state.books.reduce((n, b) => n + b.currentPage, 0)} paginas={state.books.reduce((n, b) => n + b.totalPages, 0)} />
       <dl className="trio">
         <div><dt>Dias de leitura</dt><dd>{new Set(state.sessions.map((s) => s.date)).size}</dd></div>
@@ -177,7 +178,6 @@ export function Profile({ state, demo, agir, onBack, onLogout }: { state: AppSta
       </form>
       <h2 className="block">Meta do dia</h2>
       <EscolherMeta goal={state.goal} agir={agir} />
-      <MetaDoAno state={state} agir={agir} />
       {!demo && <Lembrete state={state} agir={agir} />}
       <h2 className="block">Tema</h2>
       <div className="seg" role="group" aria-label="Tema">
@@ -216,27 +216,6 @@ function TrocarSenha() {
         <button className="btn-ghost" type="submit">Salvar senha</button>
       </form>
     </details>
-  );
-}
-
-function MetaDoAno({ state, agir }: { state: AppState; agir: Agir }) {
-  const atual = state.yearGoal;
-  const ano = hojeIso().slice(0, 4);
-  const lidos = livrosDaMeta(state.books, ano);
-  return (
-    <>
-      <h2 className="block">Livros em {ano}</h2>
-      <div className="chips" role="group" aria-label="Meta de livros no ano">
-        {[6, 12, 24, 52].map((n) => <button type="button" key={n} className="chip" aria-pressed={atual === n} onClick={() => agir('metaAnoSalvar', { livros: atual === n ? null : n })}>{n}</button>)}
-      </div>
-      {atual && (
-        <div className="meta-ano">
-          <p><b>{lidos}</b> de {atual}</p>
-          <div className="bar" aria-hidden="true"><i style={{ width: `${Math.min(100, (lidos / atual) * 100)}%` }} /></div>
-          <small>O livro conta quando você cadastra, escolhe o prazo e conclui a leitura.</small>
-        </div>
-      )}
-    </>
   );
 }
 

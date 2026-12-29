@@ -1,5 +1,5 @@
 /** Livros por status: rosca com o total no meio e os números na legenda. */
-const FATIAS = [['Em jornada', 'jornada'], ['Concluído', 'concluido'], ['Na fila', 'fila'], ['Pausado', 'pausado']] as const;
+const FATIAS = [['Em jornada', 'jornada'], ['Concluído', 'concluido'], ['Na fila', 'fila'], ['Pausado', 'pausado'], ['Abandonado', 'abandonado']] as const;
 
 export function Rosca({ valores, lidas, paginas }: { valores: Record<string, number>; lidas: number; paginas: number }) {
   const total = FATIAS.reduce((n, [nome]) => n + (valores[nome] ?? 0), 0);
