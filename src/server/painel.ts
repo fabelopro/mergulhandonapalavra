@@ -364,17 +364,16 @@ export const acoesDoPainel: Record<string, (dados: Dados, u: Usuario) => Promise
     await db.gravar("UPDATE enrollments SET status = ? WHERE event_id = ? AND user_id = ? AND status IN ('enrolled','attended')", [dados.veio === true ? 'attended' : 'enrolled', v.id, id(dados, 'pessoa')]);
   },
 
-  /** Tela inicial do app: banners e link da lojinha. */
+  /** Tela inicial do app: banners e perfil nas redes. */
   async inicioDoApp(_dados, u) {
     exigirMaster(u);
-    const [banners, loja, eventos, cursos] = await Promise.all([
-      db.linhas('SELECT b.id, b.title AS titulo, b.image_url AS imagem, b.target_kind AS destino, b.target_ref AS alvo, b.starts_on AS inicio, b.ends_on AS fim, b.sort_order AS ordem, b.is_active AS ativo, b.church_id AS igreja, i.name AS igrejaNome, i.city AS cidade FROM banners b LEFT JOIN churches i ON i.id = b.church_id WHERE b.tenant_id = ? ORDER BY b.is_active DESC, b.sort_order, b.id DESC', [u.tenant]),
-      db.uma("SELECT setting_value AS v FROM app_settings WHERE tenant_id = ? AND setting_key = 'loja'", [u.tenant]),
+    const [banners, eventos, cursos] = await Promise.all([
+      db.linhas('SELECT b.id, b.title AS titulo, b.image_url AS imagem, IF(b.target_kind = "loja", "nenhum", b.target_kind) AS destino, b.target_ref AS alvo, b.starts_on AS inicio, b.ends_on AS fim, b.sort_order AS ordem, b.is_active AS ativo, b.church_id AS igreja, i.name AS igrejaNome, i.city AS cidade FROM banners b LEFT JOIN churches i ON i.id = b.church_id WHERE b.tenant_id = ? ORDER BY b.is_active DESC, b.sort_order, b.id DESC', [u.tenant]),
       db.linhas("SELECT id, title AS titulo FROM events WHERE tenant_id = ? AND status = 'open' AND COALESCE(ends_at, starts_at) > UTC_TIMESTAMP() ORDER BY starts_at LIMIT 100", [u.tenant]),
       db.linhas("SELECT id, title AS titulo FROM courses WHERE tenant_id = ? AND status = 'open' ORDER BY title LIMIT 100", [u.tenant]),
     ]);
     const perfil = await db.uma("SELECT setting_value AS v FROM app_settings WHERE tenant_id = ? AND setting_key = 'perfil'", [u.tenant]);
-    return { banners, loja: loja?.v ?? '', perfil: perfil?.v ?? '', eventos, cursos };
+    return { banners, perfil: perfil?.v ?? '', eventos, cursos };
   },
 
   async perfilDoAppSalvar(dados, u) {
@@ -384,20 +383,13 @@ export const acoesDoPainel: Record<string, (dados: Dados, u: Usuario) => Promise
     else await db.gravar("DELETE FROM app_settings WHERE tenant_id = ? AND setting_key = 'perfil'", [u.tenant]);
   },
 
-  async lojaSalvar(dados, u) {
-    exigirMaster(u);
-    const link = linkOuNulo(dados, 'link', 'Link da lojinha');
-    if (link) await db.gravar("INSERT INTO app_settings (tenant_id, setting_key, setting_value) VALUES (?, 'loja', ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)", [u.tenant, link]);
-    else await db.gravar("DELETE FROM app_settings WHERE tenant_id = ? AND setting_key = 'loja'", [u.tenant]);
-  },
-
   async bannerSalvar(dados, u) {
     exigirMaster(u);
     const atual = dados.id == null ? null : await db.uma('SELECT * FROM banners WHERE id = ? AND tenant_id = ?', [id(dados), u.tenant]);
     if (dados.id != null && !atual) throw new Erro('Banner não encontrado.', 404);
     const igreja = await igrejaPermitida(u, inteiroOuNulo(dados, 'igreja', 'Igreja', ID));
     const titulo = texto(dados, 'titulo', 'Título');
-    const destino = opcao(dados, 'destino', 'Ao tocar, abre', ['nenhum', 'evento', 'curso', 'loja', 'link']);
+    const destino = opcao(dados, 'destino', 'Ao tocar, abre', ['nenhum', 'evento', 'curso', 'link']);
     let alvo: string | null = null;
     if (destino === 'link') {
       alvo = linkOuNulo(dados, 'alvo', 'Link');

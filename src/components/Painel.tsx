@@ -665,7 +665,7 @@ function Evento({ id, formato, base, master, avisar, trocar, aoMudar }: Comum & 
 
 // ---- Início do app ----
 
-const DESTINOS: [string, string][] = [['nenhum', 'Nada, é só um aviso'], ['evento', 'Um evento'], ['curso', 'Um curso'], ['loja', 'A lojinha'], ['link', 'Outro link']];
+const DESTINOS: [string, string][] = [['nenhum', 'Nada, é só um aviso'], ['evento', 'Um evento'], ['curso', 'Um curso'], ['link', 'Outro link']];
 
 function InicioDoApp({ base, avisar }: Comum) {
   const { valor, erro, recarregar } = useDados<any>('inicioDoApp');
@@ -678,12 +678,7 @@ function InicioDoApp({ base, avisar }: Comum) {
       {valor?.banners.length === 0 && <Estado vazio="Enquanto não há banner, o app mostra ali os próximos eventos." />}
       {valor && valor.banners.length > 0 && <ul className="banners-lista">{valor.banners.map((b: any) => <li key={b.id}><button onClick={() => setAberto(b)}><img src={b.imagem} alt="" /><span>{b.titulo}<small>{[lugar(b) ?? 'Todas as igrejas', situacao(b)].join(' · ')}</small></span></button></li>)}</ul>}
       {valor && (
-        <section className="lojinha">
-          <h2>Lojinha</h2>
-          <Formulario botao="Salvar link" enviar={async (d) => { await painel('lojaSalvar', d); recarregar(); avisar(d.link ? 'Lojinha ligada no app.' : 'Lojinha desligada.'); }}>
-            <Campo rotulo="Link da loja" name="link" type="url" placeholder="https://" defaultValue={valor.loja} />
-          </Formulario>
-          <p className="muted">Com o link, o botão Lojinha aparece nos livros e nos clubes. Sem ele, nada aparece.</p>
+        <section className="perfil-do-app">
           <h2>Perfil do Mergulhando</h2>
           <Formulario botao="Salvar perfil" enviar={async (d) => { await painel('perfilDoAppSalvar', d); recarregar(); avisar(d.link ? 'Perfil ligado nas Missões.' : 'Perfil desligado.'); }}>
             <Campo rotulo="Link do perfil nas redes" name="link" type="url" placeholder="https://instagram.com/" defaultValue={valor.perfil} />

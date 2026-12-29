@@ -176,7 +176,6 @@ export function BookDetail({ state, bookId, agir, onBack, onEdit }: { state: App
             <span className="sr">Status</span>
             <select value={livro.status} onChange={async (e) => { const status = e.target.value; if ((await agir('livroStatus', { livro: livro.id, status })) && status === 'Em jornada' && !livro.finishBy) perguntar(); }}>{STATUSES.map((s) => <option key={s}>{s}</option>)}</select>
           </label>
-          {state.store && livro.status !== 'Concluído' && <a className="btn-ghost" href={state.store} target="_blank" rel="noopener noreferrer">Lojinha</a>}
         </div>
         {livro.status === 'Concluído' && (
           <div className="avaliar" role="group" aria-label="Sua nota">

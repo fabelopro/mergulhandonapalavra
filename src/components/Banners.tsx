@@ -23,9 +23,9 @@ export function Banners({ state, abrir }: { state: AppState; abrir: Abrir }) {
   const [atual, setAtual] = useState(0);
   const [parado, setParado] = useState(false);
   const slides = state.banners.length
-    ? state.banners.filter((b) => b.target !== 'loja' || state.store).map((b) => {
+    ? state.banners.map((b) => {
         const foto = <img src={b.image} alt={b.title} />;
-        const link = b.target === 'link' ? b.ref : b.target === 'loja' ? state.store! : '';
+        const link = b.target === 'link' ? b.ref : '';
         if (link) return <a key={b.id} href={link} target="_blank" rel="noopener noreferrer">{foto}</a>;
         if (b.target === 'evento' || b.target === 'curso') return <button key={b.id} onClick={() => abrir(b.target as 'evento', b.ref)}>{foto}</button>;
         return <div key={b.id}>{foto}</div>;

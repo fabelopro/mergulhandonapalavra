@@ -51,7 +51,7 @@ export async function estadoDoAluno(u: Usuario): Promise<AppState> {
   // Antes do resto: pode creditar pontos.
   const objetivos = await objetivosDaPessoa(u);
   const conquistas = await conferirConquistas(u);
-  const [conta, livros, notas, metas, lido, missoes, clubes, abertos, membros, cursos, aulas, mensagens, ajustes, leituras, encontros, eventos, plano, destaques, notasBiblicas, partilhas, banners, loja, semanas, porPrazo, perfis, lidosHoje] = await Promise.all([
+  const [conta, livros, notas, metas, lido, missoes, clubes, abertos, membros, cursos, aulas, mensagens, ajustes, leituras, encontros, eventos, plano, destaques, notasBiblicas, partilhas, banners, semanas, porPrazo, perfis, lidosHoje] = await Promise.all([
     db.uma('SELECT u.name, u.email, u.role, u.total_points, u.avatar_crop, u.email_verified_at, c.name AS igreja, c.city, UNIX_TIMESTAMP(p.updated_at) AS foto FROM users u LEFT JOIN churches c ON c.id = u.church_id LEFT JOIN user_photos p ON p.user_id = u.id WHERE u.id = ?', [u.id]),
     db.linhas('SELECT b.*, UNIX_TIMESTAMP(c.updated_at) AS capa FROM user_books b LEFT JOIN book_covers c ON c.user_book_id = b.id WHERE b.user_id = ? ORDER BY b.updated_at DESC, b.id DESC', [u.id]),
     db.linhas('SELECT id, user_book_id, page, body, DATE(CONVERT_TZ(created_at, "+00:00", "-03:00")) AS dia FROM book_notes WHERE user_id = ? ORDER BY id', [u.id]),
@@ -93,7 +93,6 @@ export async function estadoDoAluno(u: Usuario): Promise<AppState> {
     db.linhas('SELECT b.code, n.chapter, n.verse_start AS verse, n.body FROM bible_notes n JOIN bible_books b ON b.id = n.book_id WHERE n.user_id = ? ORDER BY n.id DESC LIMIT 3000', [u.id]),
     db.linhas('SELECT DISTINCT shared_on AS dia FROM verse_shares WHERE user_id = ? AND shared_on >= ?', [u.id, somarDias(hoje, -60)]),
     db.linhas("SELECT * FROM banners WHERE tenant_id = ? AND is_active = 1 AND (church_id IS NULL OR church_id = ? OR ? = 'master') AND (starts_on IS NULL OR starts_on <= ?) AND (ends_on IS NULL OR ends_on >= ?) ORDER BY sort_order, id DESC LIMIT 8", [u.tenant, u.igreja, u.papel, hoje, hoje]),
-    db.uma("SELECT setting_value AS v FROM app_settings WHERE tenant_id = ? AND setting_key = 'loja'", [u.tenant]),
     db.linhas("SELECT m.club_id, COUNT(*) AS feitas FROM club_members eu JOIN club_members m ON m.club_id = eu.club_id AND m.status = 'active' JOIN mission_completions c ON c.user_id = m.user_id JOIN daily_missions d ON d.id = c.mission_id AND d.mission_date >= ? WHERE eu.user_id = ? AND eu.status = 'active' GROUP BY m.club_id", [inicioDaSemana(hoje), u.id]),
     paginasDoPrazo(u, hoje),
     perfisParaPartilhar(u),
@@ -127,8 +126,7 @@ export async function estadoDoAluno(u: Usuario): Promise<AppState> {
       const proximo = encontros.find((e) => e.club_id === c.id);
       return { id: String(c.id), name: c.name, cover: c.cover_url ?? capaDoTipo(c.category), book: c.book_title ?? '', cadence: encontroDoClube(c), occupied: turma.length, capacity: c.capacity, members: turma, next: proximo ? encontro(proximo) : null, week: turma.length >= TURMA_MINIMA ? { done: Number(semanas.find((x) => x.club_id === c.id)?.feitas ?? 0), target: turma.length * META_DA_TURMA } : null };
     }),
-    banners: banners.map((b) => ({ id: String(b.id), title: b.title, image: b.image_url, target: b.target_kind, ref: b.target_ref ?? '' })),
-    store: loja?.v ?? null,
+    banners: banners.map((b) => ({ id: String(b.id), title: b.title, image: b.image_url, target: b.target_kind === 'loja' ? 'nenhum' : b.target_kind, ref: b.target_ref ?? '' })),
     events: eventos.map((v) => ({ id: String(v.id), kind: v.kind, cover: v.cover_url, title: v.title, description: v.description ?? '', start: utcParaLocal(v.starts_at), end: v.ends_at ? utcParaLocal(v.ends_at) : null, place: v.location ?? '', url: v.vou ? (v.event_url ?? '') : '', occupied: v.ocupadas, capacity: v.capacity, going: Boolean(v.vou) })),
     shares: partilhas.map((p) => p.dia),
     achievements: conquistas.lista,

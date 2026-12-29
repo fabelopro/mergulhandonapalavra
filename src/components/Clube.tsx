@@ -196,7 +196,6 @@ export function SalaDoClube({ id, state, agir, onBack }: { id: string; state: Ap
         <p>{[clube.book, clube.cadence].filter(Boolean).join(' · ')}</p>
         <div className="formacao">{clube.members.slice(0, 14).map((m, i) => <Helmet key={i} {...m} size={56} />)}{clube.members.length > 14 && <span className="num">+{clube.members.length - 14}</span>}</div>
         <small className="num">{vagas(clube)} {clube.capacity || clube.occupied > 1 ? 'participantes' : 'participante'}</small>
-        {clube.book && state.store && <a className="btn comprar" href={state.store} target="_blank" rel="noopener noreferrer">Ver na lojinha</a>}
       </section>
       <div className="duas">
         <div>
