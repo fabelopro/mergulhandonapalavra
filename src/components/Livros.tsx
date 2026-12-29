@@ -210,7 +210,7 @@ export function BookDetail({ state, bookId, agir, onBack, onEdit }: { state: App
         )}
         {!mudou && livro.status === 'Em jornada' && (
           <p className="prazo-linha">
-            {doPrazo ? <span>{doPrazo.vencido ? `O prazo era ${diaCurto(livro.finishBy!)}` : <><b>{paginas(doPrazo.porDia)}</b> por dia até {diaCurto(livro.finishBy!)}</>}</span> : null}
+            {doPrazo ? <span>{doPrazo.vencido ? `O prazo era ${diaCurto(livro.finishBy!)}` : <><b>{paginas(doPrazo.porDia)}</b> por dia até {diaCurto(livro.finishBy!)}</>}</span> : state.yearGoal ? <span className="muted">Com prazo, este livro conta na sua meta do ano.</span> : null}
             <button type="button" className="btn-subtle" onClick={perguntar}>{!doPrazo ? 'Em quanto tempo você quer ler?' : doPrazo.vencido ? 'Novo prazo' : 'Mudar'}</button>
           </p>
         )}

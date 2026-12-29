@@ -272,6 +272,8 @@ export const acoesDoAluno: Record<string, (dados: Dados, u: Usuario) => Promise<
 
   async livroPrazo(dados, u) {
     const livro = await livroDaPessoa(db, u, dados);
+    // O prazo vem antes de terminar: é ele que faz o livro contar na meta do ano.
+    if (livro.status === 'concluido') throw new Erro('Este livro já foi concluído.');
     await db.gravar('UPDATE user_books SET finish_by = ? WHERE id = ?', [lerPrazo(dados), livro.id]);
   },
 

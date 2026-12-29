@@ -1,4 +1,5 @@
 import { somarDias } from './datas';
+import type { Book } from './tipos';
 
 /** Prazo do livro: quantas páginas por dia, contando hoje. O cálculo se refaz a cada dia com o que ainda falta. */
 export function ritmoDoPrazo(livro: { totalPages: number; currentPage: number; readToday: number }, fim: string, hoje: string) {
@@ -11,3 +12,6 @@ export function ritmoDoPrazo(livro: { totalPages: number; currentPage: number; r
 
 export const PRAZOS: [number, string][] = [[7, '1 semana'], [15, '15 dias'], [30, '1 mês'], [60, '2 meses'], [90, '3 meses']];
 export const fimDoPrazo = (dias: number, hoje: string) => somarDias(hoje, dias - 1);
+
+/** Meta do ano: conta o livro cadastrado, com prazo escolhido e concluído no ano. Terminar depois do prazo também conta. */
+export const livrosDaMeta = (livros: Book[], ano: string) => livros.filter((l) => l.status === 'Concluído' && l.finishBy && l.finishedAt?.startsWith(ano)).length;

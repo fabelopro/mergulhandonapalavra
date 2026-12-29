@@ -4,6 +4,7 @@ import { formatarDia, hojeIso, inicioDaSemana, somarDias } from '../lib/datas';
 import { DIAS_DO_PLANO, leituraDoDia, nomeDoTrecho } from '../lib/plano';
 import { FIM_DA_MISSAO_DO_VERSICULO, versoDoDia } from '../lib/versiculos';
 import { nivelDe, PONTOS, sequencia } from '../lib/pontos';
+import { livrosDaMeta } from '../lib/ritmo';
 import type { Destino } from './Biblia';
 import { Garrafa } from './Garrafa';
 import { Calendario } from './Calendario';
@@ -207,7 +208,7 @@ export function Missions({ state, agir, onBack }: { onBack: () => void; state: A
   const [feito, total] = metaDeHoje(state).split('/');
   const parte = Math.min(1, (state.goal.kind === 'pages' ? state.goal.todayPages : state.goal.todayMinutes) / Math.max(1, state.goal.value));
   const ano = hoje.slice(0, 4);
-  const livrosNoAno = state.books.filter((b) => b.finishedAt?.startsWith(ano)).length;
+  const livrosNoAno = livrosDaMeta(state.books, ano);
   const conquistas = [...state.achievements].sort((a, b) => Number(b.unlocked) - Number(a.unlocked) || b.progress / b.target - a.progress / a.target);
   return (
     <>
