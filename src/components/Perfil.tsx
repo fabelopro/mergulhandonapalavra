@@ -184,7 +184,7 @@ export function Profile({ state, demo, agir, onBack, onLogout }: { state: AppSta
         <button aria-pressed={state.theme === 'light'} onClick={() => agir('temaSalvar', { tema: 'light' })}>Claro</button>
         <button aria-pressed={state.theme === 'dark'} onClick={() => agir('temaSalvar', { tema: 'dark' })}>Escuro</button>
       </div>
-      {!demo && <MinhaConta state={state} agir={agir} />}
+      {!demo && <MinhaConta state={state} />}
       {state.user.role !== 'aluno' && <a className="btn largo" href="/painel">Abrir o painel</a>}
       <button className="btn-ghost largo" onClick={onLogout}>Sair</button>
       <p className="privacidade"><a href="/privacidade">Privacidade</a></p>
@@ -265,8 +265,7 @@ function baixarDados(state: AppState) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-function MinhaConta({ state, agir }: { state: AppState; agir: Agir }) {
-  const arquivo = useRef<HTMLInputElement>(null);
+function MinhaConta({ state }: { state: AppState }) {
   const [aviso, setAviso] = useState('');
   const conta = async (acao: string, dados: Record<string, unknown>, certo: string) => {
     try { await api('conta', acao, dados); setAviso(certo); return true; } catch (erro) { setAviso((erro as Error).message); return false; }
@@ -286,20 +285,6 @@ function MinhaConta({ state, agir }: { state: AppState; agir: Agir }) {
         </details>
       )}
       <button className="ajuste solto" onClick={() => baixarDados(state)}>Baixar meus dados</button>
-      {state.user.role === 'master' && (
-        <>
-          <button className="ajuste solto" onClick={() => arquivo.current?.click()}>Importar meus dados do Muse</button>
-          <input ref={arquivo} type="file" accept=".json,application/json" hidden onChange={async (e) => {
-            const f = e.target.files?.[0];
-            e.target.value = '';
-            if (!f) return;
-            let pacote;
-            try { pacote = JSON.parse(await f.text()); } catch { return setAviso('Este arquivo não é a exportação do Muse.'); }
-            const r = await agir('importarMuse', { pacote });
-            if (r) setAviso(`Importado: ${r.livros} ${r.livros === 1 ? 'livro' : 'livros'}, ${r.notas} ${r.notas === 1 ? 'anotação nova' : 'anotações novas'} e ${r.missoes} ${r.missoes === 1 ? 'missão nova' : 'missões novas'}.`);
-          }} />
-        </>
-      )}
       {state.user.role === 'aluno' && (
         <details className="ajuste perigoso"><summary>Excluir minha conta</summary>
           <form onSubmit={async (e) => { e.preventDefault(); if (confirm('Excluir sua conta e tudo o que é seu? Não tem volta.') && (await conta('contaExcluir', Object.fromEntries(new FormData(e.currentTarget)), ''))) { try { localStorage.removeItem('mergulhando-nome'); } catch { /* sem armazenamento */ } location.replace('/'); } }}>

@@ -4,7 +4,6 @@ import { DIAS_DO_PLANO } from '../lib/plano';
 import type { AppState, BookStatus, Crop, VerseMark } from '../lib/tipos';
 import { BOOKS } from '../lib/bible-books';
 import { lerIsbn } from '../lib/isbn';
-import { versoDoDia } from '../lib/versiculos';
 import { capaDoTipo } from '../lib/clubes';
 import { acoesDoClube, encontro, lerJson, urlDaFoto } from './clube';
 import { conferirConquistas, creditar, paginasDoPrazo } from './conquistas';
@@ -422,52 +421,6 @@ export const acoesDoAluno: Record<string, (dados: Dados, u: Usuario) => Promise<
       const { total } = (await tx.uma("SELECT COUNT(*) AS total FROM enrollments WHERE event_id = ? AND status IN ('enrolled','attended') AND user_id <> ?", [evento.id, u.id]))!;
       if (evento.capacity && total >= evento.capacity) throw new Erro('As vagas deste evento acabaram.');
       await tx.gravar("INSERT INTO enrollments (tenant_id, user_id, event_id, status) VALUES (?, ?, ?, 'enrolled') ON DUPLICATE KEY UPDATE status = IF(status = 'attended', 'attended', 'enrolled')", [u.tenant, u.id, evento.id]);
-    });
-  },
-
-  /** Traz os dados do protótipo do Muse. Só soma: rodar de novo não duplica nem apaga. */
-  async importarMuse(dados, u) {
-    if (u.papel !== 'master') throw new Erro('Só o master importa os dados do protótipo.', 403);
-    const pacote = dados.pacote as Record<string, any> | null;
-    if (!pacote || !Array.isArray(pacote.livros) || !Array.isArray(pacote.missoes_diarias_concluidas)) throw new Erro('Este arquivo não é a exportação do Muse.');
-    const dia = (v: unknown) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? String(v) : null);
-    const novo = async (tx: Consulta, tipo: string, chave: string, criar: () => Promise<number>) => {
-      const ref = await tx.uma("SELECT new_id FROM import_refs WHERE tenant_id = ? AND source = 'prototipo-muse' AND entity = ? AND legacy_key = ?", [u.tenant, tipo, chave]);
-      if (ref) return ref.new_id as number;
-      const id = await criar();
-      await tx.gravar("INSERT INTO import_refs (tenant_id, source, entity, legacy_key, new_id) VALUES (?, 'prototipo-muse', ?, ?, ?)", [u.tenant, tipo, chave, id]);
-      return id;
-    };
-    return transacao(async (tx) => {
-      let notas = 0;
-      for (const l of pacote.livros.slice(0, 200)) {
-        const titulo = String(l.titulo ?? '').slice(0, 255);
-        const isbn = lerIsbn(String(l.isbn ?? ''));
-        if (!titulo) continue;
-        const total = Math.max(1, Math.min(20_000, Number(l.paginas_total) || 1));
-        const livro = await novo(tx, 'book', String(l.id_prototipo), async () => {
-          const ja = await tx.uma('SELECT id FROM user_books WHERE user_id = ? AND (isbn13 = ? OR title = ?) LIMIT 1', [u.id, isbn, titulo]);
-          if (ja) return ja.id;
-          const status = Object.hasOwn(STATUS, l.status) ? l.status : 'em_jornada';
-          return (await tx.gravar('INSERT INTO user_books (tenant_id, user_id, isbn13, title, author, total_pages, current_page, status, rating, started_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [u.tenant, u.id, isbn, titulo, String(l.autor ?? '').slice(0, 180) || null, total, Math.min(total, Math.max(0, Number(l.pagina_atual) || 0)), status, [1, 2, 3, 4, 5].includes(l.avaliacao) ? l.avaliacao : null, dia(l.inicio) && `${dia(l.inicio)} 12:00:00`])).id;
-        });
-        for (const [i, n] of (Array.isArray(l.notas) ? l.notas : []).entries()) {
-          if (!n?.texto) continue;
-          await novo(tx, 'note', `${l.id_prototipo}-${i}`, async () => { notas += 1; return (await tx.gravar('INSERT INTO book_notes (tenant_id, user_book_id, user_id, page, body, created_at) VALUES (?, ?, ?, ?, ?, ?)', [u.tenant, livro, u.id, Number(n.pagina) || null, String(n.texto).slice(0, 5000), `${dia(n.data) ?? hojeIso()} 12:00:00`])).id; });
-        }
-      }
-      let missoes = 0;
-      for (const m of pacote.missoes_diarias_concluidas.slice(0, 1000)) {
-        const data = dia(m.data);
-        if (!data || data > hojeIso()) continue;
-        const verso = versoDoDia(data);
-        await tx.gravar('INSERT IGNORE INTO daily_missions (tenant_id, mission_date, reference_label, book_code, chapter, verse_start, verse_end) VALUES (?, ?, ?, ?, ?, ?, ?)', [u.tenant, data, verso.reference, verso.livro, verso.capitulo, verso.versiculo, verso.versiculo]);
-        const missao = (await tx.uma('SELECT id FROM daily_missions WHERE tenant_id = ? AND mission_date = ?', [u.tenant, data]))!;
-        missoes += (await tx.gravar('INSERT IGNORE INTO mission_completions (tenant_id, user_id, mission_id, completed_at) VALUES (?, ?, ?, ?)', [u.tenant, u.id, missao.id, `${data} 12:00:00`])).afetadas;
-        if (m.reflexao) await tx.gravar('UPDATE mission_completions SET reflection = COALESCE(reflection, ?) WHERE user_id = ? AND mission_id = ?', [String(m.reflexao).slice(0, 5000), u.id, missao.id]);
-        await creditar(tx, u, 'daily_mission', PONTOS.missao, 'mission', data);
-      }
-      return { livros: pacote.livros.length, notas, missoes };
     });
   },
 
