@@ -3,13 +3,14 @@ import { createPortal } from 'react-dom';
 import type { AppState, Sense, StrongEntry, VerseHit, VerseRef } from '../lib/tipos';
 import { BOOKS } from '../lib/bible-books';
 import { nomeDoLivro } from '../lib/plano';
+import { versaoDe, VERSOES, type Versao } from '../lib/versoes';
 import { Gaveta } from './Gaveta';
 import { Icone } from './brand';
 import type { Agir } from './Livros';
 import { Partilhar } from './Partilhar';
 
 const arquivos = new Map<string, Promise<string[][]>>();
-/** `id` é o livro, ou `original/LIVRO` para as ligações de cada palavra com o hebraico e o grego. */
+/** `id` é a pasta da versão mais o livro, ou `original/LIVRO` para as ligações de cada palavra com o hebraico e o grego. */
 const abrirLivro = (id: string) => {
   if (!arquivos.has(id)) {
     const pedido = fetch(`/biblia/${id}.json`).then((r) => (r.ok ? r.json() : Promise.reject(new Error('falhou'))));
@@ -74,6 +75,8 @@ export interface Destino { book: string; chapter: number; verse?: number | null 
 
 export function Biblia({ state, agir, destino }: { state: AppState; agir: Agir; destino?: Destino }) {
   const [lugar, setLugar] = useState<Destino>(() => destino ?? (BOOKS.some((b) => b.id === state.bible.book) ? state.bible : { book: 'GEN', chapter: 1 }));
+  const [versao, setVersao] = useState(() => { try { return versaoDe(localStorage.getItem('biblia-versao')); } catch { return VERSOES[0]; } });
+  const [comparando, setComparando] = useState(false);
   const [versos, setVersos] = useState<string[] | null>(null);
   const [falhou, setFalhou] = useState(false);
   const [modo, setModo] = useState<'ler' | 'buscar' | 'marcas'>('ler');
@@ -93,13 +96,13 @@ export function Biblia({ state, agir, destino }: { state: AppState; agir: Agir; 
     setVersos(null);
     setMarcados([]);
     setFalhou(false);
-    abrirLivro(lugar.book).then((c) => {
+    abrirLivro(versao.pasta + lugar.book).then((c) => {
       if (!atual) return;
       setVersos(c[lugar.chapter - 1]);
       if (lugar.verse) requestAnimationFrame(() => document.getElementById(`v${lugar.verse}`)?.scrollIntoView({ block: 'center' }));
     }, () => atual && setFalhou(true));
     return () => { atual = false; };
-  }, [lugar]);
+  }, [lugar, versao]);
   useEffect(() => { if (destino) void agir('bibliaPosicao', { livro: destino.book, capitulo: destino.chapter }); }, []);
 
   // As ligações chegam depois do texto e não o seguram: sem elas, a leitura continua normal.
@@ -107,9 +110,9 @@ export function Biblia({ state, agir, destino }: { state: AppState; agir: Agir; 
     let atual = true;
     setLigacoes(null);
     setBalao(null);
-    if (comOriginal) abrirLivro(`original/${lugar.book}`).then((c) => atual && setLigacoes(c[lugar.chapter - 1] ?? null), () => {});
+    if (comOriginal) abrirLivro(`${versao.pasta}original/${lugar.book}`).then((c) => atual && setLigacoes(c[lugar.chapter - 1] ?? null), () => {});
     return () => { atual = false; };
-  }, [lugar, comOriginal]);
+  }, [lugar, comOriginal, versao]);
 
   const ir = (d: Destino) => {
     setStrong(null);
@@ -154,8 +157,8 @@ export function Biblia({ state, agir, destino }: { state: AppState; agir: Agir; 
   const corComum = marcados.length ? marcaDe({ book: livro.id, chapter: lugar.chapter, verse: marcados[0] })?.color ?? null : null;
   const todosIguais = marcados.every((n) => (marcaDe({ book: livro.id, chapter: lugar.chapter, verse: n })?.color ?? null) === corComum);
 
-  if (modo === 'buscar') return <Busca aoVoltar={() => setModo('ler')} ir={ir} />;
-  if (modo === 'marcas') return <Marcas state={state} aoVoltar={() => setModo('ler')} ir={ir} />;
+  if (modo === 'buscar') return <Busca versao={versao} aoVoltar={() => setModo('ler')} ir={ir} />;
+  if (modo === 'marcas') return <Marcas state={state} versao={versao} aoVoltar={() => setModo('ler')} ir={ir} />;
   return (
     <>
       <div className="leitor">
@@ -174,15 +177,15 @@ export function Biblia({ state, agir, destino }: { state: AppState; agir: Agir; 
         <select aria-label="Capítulo" value={lugar.chapter} onChange={(e) => ir({ book: livro.id, chapter: Number(e.target.value) })}>
           {Array.from({ length: livro.chapters }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
         </select>
-        <select aria-label="Tradução" defaultValue="blivre">
-          <option value="blivre">Bíblia Livre</option>
-          {['ARA', 'NVI', 'ARC', 'NAA'].map((t) => <option key={t} disabled>{t} · em licenciamento</option>)}
+        <select aria-label="Tradução" value={versao.id} onChange={(e) => { setVersao(versaoDe(e.target.value)); try { localStorage.setItem('biblia-versao', e.target.value); } catch { /* vale só agora */ } }}>
+          {VERSOES.map((v) => <option key={v.id} value={v.id}>{v.nome}</option>)}
         </select>
         <button type="button" className="chip" aria-pressed={comOriginal} onClick={() => { const novo = !comOriginal; setComOriginal(novo); try { localStorage.setItem('biblia-original', novo ? 'sim' : 'nao'); } catch { /* vale só agora */ } }}>{idx < 39 ? 'Hebraico' : 'Grego'}</button>
       </div>
       <article className="verses" aria-busy={!versos && !falhou} onMouseUp={marcarArrasto}>
         {falhou && <p className="muted">Não deu certo abrir este capítulo. Confira sua internet.</p>}
         {versos?.map((texto, i) => {
+          if (!texto) return <p key={i} id={`v${i + 1}`} className="sem-texto"><sup>{i + 1}</sup>Esta versão não traz este versículo no texto.</p>;
           const v = { book: livro.id, chapter: lugar.chapter, verse: i + 1 };
           const marca = marcaDe(v);
           return (
@@ -197,13 +200,13 @@ export function Biblia({ state, agir, destino }: { state: AppState; agir: Agir; 
         <button className="btn-ghost" disabled={!anterior} onClick={() => anterior?.()}><Icone nome="volta" tamanho={18} /> Anterior</button>
         <button className="btn-ghost" disabled={!proximo} onClick={() => proximo?.()}>Próximo <Icone nome="avanca" tamanho={18} /></button>
       </div>
-      <p className="muted creditos">Bíblia Livre, © 2018 Diego Santos, Mario Sérgio e Marco Teles. CC BY 3.0 BR. Palavras do original: STEPBible.org, CC BY 4.0. Significados: dicionários da UBS, © United Bible Societies, 2023, adaptados, CC BY-SA 4.0.</p>
+      <p className="muted creditos">{versao.credito} Palavras do original: STEPBible.org, CC BY 4.0. Significados: dicionários da UBS, © United Bible Societies, 2023, adaptados, CC BY-SA 4.0.</p>
       </div>
       <aside className="ao-lado">
       {marcados.length === 0 && <DoCapitulo comOriginal={comOriginal} marcas={state.marks.filter((m) => m.book === livro.id && m.chapter === lugar.chapter)} abrir={(m) => versos && setAberto({ ...m, text: versos[m.verse - 1] })} />}
       {marcados.length > 0 && !aberto && !partilhando && (
         <div className="barra-versos" role="toolbar" aria-label={nomeDoTrechoMarcado}>
-          <div className="linha"><strong>{nomeDoTrechoMarcado}</strong><button type="button" className="icone" aria-label="Desmarcar" onClick={() => setMarcados([])}><Icone nome="fecha" tamanho={20} /></button></div>
+          <div className="linha"><strong>{nomeDoTrechoMarcado}</strong><button type="button" className="btn-subtle comparar" onClick={() => setComparando(true)}>Comparar versões</button><button type="button" className="icone" aria-label="Desmarcar" onClick={() => setMarcados([])}><Icone nome="fecha" tamanho={20} /></button></div>
           <div className="linha">
             <Tintas atual={todosIguais ? corComum : null} escolher={async (cor) => { if (await agir('versiculoDestacar', { livro: livro.id, capitulo: lugar.chapter, versiculo: marcados[0], versiculos: marcados, cor })) setMarcados([]); }} />
             {marcados.length === 1 && <button type="button" className="icone" aria-label="Anotar" onClick={() => setAberto({ book: livro.id, chapter: lugar.chapter, verse: marcados[0], text: trecho })}><Icone nome="marcador" /></button>}
@@ -213,9 +216,10 @@ export function Biblia({ state, agir, destino }: { state: AppState; agir: Agir; 
       )}
       </aside>
       </div>
-      {balao && <Balao key={`${balao.id}-${balao.verso}`} {...balao} em={lugarDe(balao.verso)} aoFechar={() => setBalao(null)} marcar={() => { alternar(balao.verso); setBalao(null); }} verMais={() => { setStrong({ id: balao.id, em: lugarDe(balao.verso), palavra: balao.el.textContent ?? '' }); setBalao(null); }} />}
-      {strong && <Gaveta titulo="Palavra do original" aoFechar={() => setStrong(null)}><Strong {...strong} ir={ir} /></Gaveta>}
-      {partilhando && marcados.length > 0 && <PartilharVersiculo v={{ book: livro.id, chapter: lugar.chapter, verse: marcados[0], text: trecho }} nome={nomeDoTrechoMarcado} agir={agir} aoFechar={() => { setPartilhando(false); setMarcados([]); }} />}
+      {balao && <Balao key={`${balao.id}-${balao.verso}`} {...balao} em={lugarDe(balao.verso)} versao={versao} aoFechar={() => setBalao(null)} marcar={() => { alternar(balao.verso); setBalao(null); }} verMais={() => { setStrong({ id: balao.id, em: lugarDe(balao.verso), palavra: balao.el.textContent ?? '' }); setBalao(null); }} />}
+      {strong && <Gaveta titulo="Palavra do original" aoFechar={() => setStrong(null)}><Strong {...strong} versao={versao} ir={ir} /></Gaveta>}
+      {comparando && marcados.length > 0 && <Comparar livro={livro.id} capitulo={lugar.chapter} versos={marcados} nome={nomeDoTrechoMarcado} atual={versao} aoFechar={() => setComparando(false)} />}
+      {partilhando && marcados.length > 0 && <PartilharVersiculo v={{ book: livro.id, chapter: lugar.chapter, verse: marcados[0], text: trecho }} nome={`${nomeDoTrechoMarcado} (${versao.sigla})`} agir={agir} aoFechar={() => { setPartilhando(false); setMarcados([]); }} />}
       {aberto && <Versiculo v={aberto} marca={marcaDe(aberto)} agir={agir} aoFechar={() => { setAberto(null); setMarcados([]); }} />}
     </>
   );
@@ -305,11 +309,22 @@ function Palavra({ p, onClick }: { p: StrongEntry; onClick: () => void }) {
 type Verbete = { entrada: StrongEntry; versos: VerseHit[] };
 const verbetes = new Map<string, Promise<Verbete>>();
 /** `em` é o versículo de onde a palavra foi tocada: o dicionário traz primeiro o sentido usado ali. */
-const abrirVerbete = (id: string, em = '') => {
-  const chave = `${id} ${em}`;
-  if (!verbetes.has(chave)) { const p: Promise<Verbete> = consultar(`strong=${id}&em=${encodeURIComponent(em)}`); p.catch(() => verbetes.delete(chave)); verbetes.set(chave, p); }
+const abrirVerbete = (id: string, em = '', v = '') => {
+  const chave = `${id} ${em} ${v}`;
+  if (!verbetes.has(chave)) { const p: Promise<Verbete> = consultar(`strong=${id}&em=${encodeURIComponent(em)}&v=${v}`); p.catch(() => verbetes.delete(chave)); verbetes.set(chave, p); }
   return verbetes.get(chave)!;
 };
+
+/** O mesmo trecho nas outras traduções, a partir da que está aberta. */
+function Comparar({ livro, capitulo, versos, nome, atual, aoFechar }: { livro: string; capitulo: number; versos: number[]; nome: string; atual: Versao; aoFechar: () => void }) {
+  const [textos, setTextos] = useState<Record<string, string>>({});
+  useEffect(() => { for (const v of VERSOES) void abrirLivro(v.pasta + livro).then((c) => setTextos((x) => ({ ...x, [v.id]: versos.map((n) => c[capitulo - 1][n - 1]).filter(Boolean).join(' ') || 'Esta versão não traz este versículo no texto.' })), () => setTextos((x) => ({ ...x, [v.id]: 'Não deu certo abrir. Confira sua internet.' }))); }, []);
+  return (
+    <Gaveta titulo={nome} aoFechar={aoFechar}>
+      <ul className="versoes">{[atual, ...VERSOES.filter((v) => v !== atual)].map((v) => <li key={v.id}><strong>{v.nome}</strong><p>{textos[v.id] ?? 'Abrindo…'}</p></li>)}</ul>
+    </Gaveta>
+  );
+}
 
 const semAcento = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 /**
@@ -325,12 +340,12 @@ function ordenarSentidos(senses: Sense[], palavra = ''): Sense[] {
 }
 
 /** Balão preso à palavra tocada: o original, o som e o que ele significa naquele versículo. */
-function Balao({ id, em, verso, el, aoFechar, marcar, verMais }: { id: string; em: string; verso: number; el: HTMLElement; aoFechar: () => void; marcar: () => void; verMais: () => void }) {
+function Balao({ id, em, versao, verso, el, aoFechar, marcar, verMais }: { id: string; em: string; versao: Versao; verso: number; el: HTMLElement; aoFechar: () => void; marcar: () => void; verMais: () => void }) {
   const caixa = useRef<HTMLDivElement>(null);
   const [p, setP] = useState<StrongEntry | null>(null);
   const [erro, setErro] = useState('');
   const [lugar, setLugar] = useState<{ left: number; top: number; seta: number; acima: boolean } | null>(null);
-  useEffect(() => { let vivo = true; abrirVerbete(id, em).then((d) => vivo && setP({ ...d.entrada, senses: ordenarSentidos(d.entrada.senses, el.textContent ?? '') }), (e) => vivo && setErro(e.message)); return () => { vivo = false; }; }, [id]);
+  useEffect(() => { let vivo = true; abrirVerbete(id, em, versao.id).then((d) => vivo && setP({ ...d.entrada, senses: ordenarSentidos(d.entrada.senses, el.textContent ?? '') }), (e) => vivo && setErro(e.message)); return () => { vivo = false; }; }, [id]);
   useLayoutEffect(() => {
     const por = () => {
       const c = caixa.current;
@@ -385,11 +400,11 @@ function Sentido({ s, unico, outra }: { s: Sense; unico: boolean; outra: boolean
 }
 
 /** Ficha da palavra: os sentidos do dicionário e onde ela aparece. */
-function Strong({ id, em, palavra, ir }: { id: string; em?: string; palavra?: string; ir: (d: Destino) => void }) {
+function Strong({ id, em, palavra, versao, ir }: { id: string; em?: string; palavra?: string; versao: Versao; ir: (d: Destino) => void }) {
   const [dado, setDado] = useState<Verbete | null>(null);
   const [erro, setErro] = useState('');
   const [todos, setTodos] = useState(false);
-  useEffect(() => { abrirVerbete(id, em).then(setDado, (e) => setErro(e.message)); }, [id, em]);
+  useEffect(() => { abrirVerbete(id, em, versao.id).then(setDado, (e) => setErro(e.message)); }, [id, em, versao]);
   if (erro) return <p className="error" role="alert">{erro}</p>;
   if (!dado) return <p className="procurando">Abrindo…</p>;
   const { entrada: p, versos } = dado;
@@ -406,14 +421,14 @@ function Strong({ id, em, palavra, ir }: { id: string; em?: string; palavra?: st
         </>
       ) : p.portuguese.length > 0 ? <p className="sentidos">{p.portuguese.join(', ')}</p> : <p className="muted">Sentido em inglês: {p.gloss}</p>}
       <h3>Onde aparece</h3>
-      {p.senses.length > 0 && p.portuguese.length > 0 && <p className="muted">Na Bíblia Livre, costuma virar {p.portuguese.map((t) => `“${t}”`).join(' ou ')}.</p>}
+      {p.senses.length > 0 && p.portuguese.length > 0 && versao.id === 'livre' && <p className="muted">Na Bíblia Livre, costuma virar {p.portuguese.map((t) => `“${t}”`).join(' ou ')}.</p>}
       <ul className="trechos">{versos.map((v) => <li key={referencia(v)}><button type="button" onClick={() => ir(v)}><strong>{referencia(v)}</strong>{v.text}</button></li>)}</ul>
       {p.senses.length > 0 && <p className="fonte">Definições: {p.id[0] === 'H' ? 'Dicionário de Hebraico Bíblico' : 'Dicionário do Grego do Novo Testamento'} da UBS, © United Bible Societies, 2023, adaptado, <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.pt-br" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>.</p>}
     </div>
   );
 }
 
-function Busca({ ir, aoVoltar }: { ir: (d: Destino) => void; aoVoltar: () => void }) {
+function Busca({ versao, ir, aoVoltar }: { versao: Versao; ir: (d: Destino) => void; aoVoltar: () => void }) {
   const [termo, setTermo] = useState('');
   const [onde, setOnde] = useState<'texto' | 'original'>('texto');
   const [versos, setVersos] = useState<{ total: number; versos: VerseHit[] } | null>(null);
@@ -427,7 +442,7 @@ function Busca({ ir, aoVoltar }: { ir: (d: Destino) => void; aoVoltar: () => voi
     if (termo.trim().length < (onde === 'texto' ? 3 : 2)) { setVersos(null); setPalavras(null); return; }
     const espera = setTimeout(() => {
       const q = encodeURIComponent(termo.trim());
-      (onde === 'texto' ? consultar(`q=${q}`).then((r) => atual && setVersos(r)) : consultar(`termo=${q}`).then((r) => atual && setPalavras(r.palavras))).catch((e) => atual && setErro(e.message));
+      (onde === 'texto' ? consultar(`q=${q}&v=${versao.id}`).then((r) => atual && setVersos(r)) : consultar(`termo=${q}`).then((r) => atual && setPalavras(r.palavras))).catch((e) => atual && setErro(e.message));
     }, 350);
     return () => { atual = false; clearTimeout(espera); };
   }, [termo, onde]);
@@ -444,14 +459,14 @@ function Busca({ ir, aoVoltar }: { ir: (d: Destino) => void; aoVoltar: () => voi
       </div>
       {onde === 'texto' && versos && <ul className="trechos">{versos.versos.map((v) => <li key={referencia(v)}><button onClick={() => ir(v)}><strong>{referencia(v)}</strong>{v.text}</button></li>)}</ul>}
       {onde === 'original' && palavras && <div className="palavras">{palavras.map((p) => <Palavra key={p.id} p={p} onClick={() => setStrong(p.id)} />)}</div>}
-      {strong && <Gaveta titulo="Palavra do original" aoFechar={() => setStrong('')}><Strong id={strong} ir={ir} /></Gaveta>}
+      {strong && <Gaveta titulo="Palavra do original" aoFechar={() => setStrong('')}><Strong id={strong} versao={versao} ir={ir} /></Gaveta>}
     </>
   );
 }
 
-function Marcas({ state, ir, aoVoltar }: { state: AppState; ir: (d: Destino) => void; aoVoltar: () => void }) {
+function Marcas({ state, versao, ir, aoVoltar }: { state: AppState; versao: Versao; ir: (d: Destino) => void; aoVoltar: () => void }) {
   const [textos, setTextos] = useState<Record<string, string[][]>>({});
-  useEffect(() => { for (const b of new Set(state.marks.map((m) => m.book))) void abrirLivro(b).then((t) => setTextos((x) => ({ ...x, [b]: t })), () => {}); }, []);
+  useEffect(() => { for (const b of new Set(state.marks.map((m) => m.book))) void abrirLivro(versao.pasta + b).then((t) => setTextos((x) => ({ ...x, [b]: t })), () => {}); }, []);
   const ordem = new Map(BOOKS.map((b, i) => [b.id as string, i]));
   const lista = [...state.marks].sort((a, b) => ordem.get(a.book)! - ordem.get(b.book)! || a.chapter - b.chapter || a.verse - b.verse);
   return (
