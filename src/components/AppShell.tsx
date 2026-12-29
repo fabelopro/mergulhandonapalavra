@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import '../styles/app.css';
 import { BookCover, Helmet, Icone, MESTRE } from './brand';
 import { BoasVindas } from './BoasVindas';
 import { Biblia, type Destino } from './Biblia';
 import { Celebracao, montarFesta, type Festa } from './Celebracao';
 import { Banners, type Abrir } from './Banners';
-import { ClubesNoInicio, ClubTab, SalaDoClube } from './Clube';
+import { Setas } from './Setas';
 import { EventosTab, vagas } from './Eventos';
+import { ClubesNoInicio, ClubTab, SalaDoClube } from './Clube';
 import { ritmoDoPrazo } from '../lib/ritmo';
 import { diaCurto, paginas } from './Prazo';
 import { BookDetail, BookForm, Library, metaDeHoje, ritmoDe, Sessions, type Agir } from './Livros';
@@ -333,7 +334,7 @@ function Home({
             <p className="dica-ritmo">{doPrazo?.porDia ? `${paginas(doPrazo.porDia)} por dia até ${diaCurto(current.finishBy!)}` : ritmo > 0 ? `${Math.ceil(faltam / ritmo)} ${Math.ceil(faltam / ritmo) === 1 ? 'dia' : 'dias'} no seu ritmo` : `Faltam ${faltam} páginas`}</p>
           </div>
           <div className="hero-pe">
-            <p className="parou"><b>{current.currentPage}</b>/{current.totalPages}{(doPrazo?.porDia || state.goal.kind === 'pages') && <small>{doPrazo?.porDia ? `${Math.min(current.readToday, doPrazo.porDia)}/${doPrazo.porDia}` : metaDeHoje(state)} páginas hoje</small>}</p>
+            <p className="parou"><b>{current.currentPage}</b>/{current.totalPages}{(doPrazo?.porDia || state.goal.kind === 'pages') && <small>{doPrazo?.porDia ? `${Math.min(current.readToday, doPrazo.porDia)}/${doPrazo.porDia}` : tambem.length ? current.readToday : metaDeHoje(state)} páginas hoje</small>}</p>
             <button className="btn" onClick={() => onBook(current.id)}>Continuar</button>
           </div>
           <i className="mare" style={{ width: `${Math.min(100, (current.currentPage / current.totalPages) * 100)}%` }} aria-hidden="true" />
@@ -374,31 +375,35 @@ function Home({
 
 /** Os outros livros em leitura, logo abaixo do principal, que é o lido por último. */
 function LendoTambem({ livros, onBook, onLibrary }: { livros: Book[]; onBook: (id: string) => void; onLibrary: () => void }) {
-  // Muitos ao mesmo tempo empurrariam o plano para longe: o resto abre na Biblioteca.
-  const visiveis = livros.length > 4 ? livros.slice(0, 3) : livros;
+  const trilho = useRef<HTMLUListElement>(null);
+  // No celular, muitos ao mesmo tempo empurrariam o plano para longe: o resto abre na Biblioteca. No computador, todos passam no carrossel.
+  const noCelular = livros.length > 4 ? 3 : 4;
   return (
-    <ul className={`tambem${livros.length > 1 ? ' varios' : ''}`} aria-label="Lendo também">
-      {visiveis.map((b) => {
-        const porDia = b.finishBy ? ritmoDoPrazo(b, b.finishBy, hojeIso()).porDia : 0;
-        return (
-          <li key={b.id}>
-            <button type="button" onClick={() => onBook(b.id)} aria-label={`Continuar ${b.title}, página ${b.currentPage} de ${b.totalPages}`}>
-              <BookCover {...b} />
-              <span className="tambem-texto">
-                <strong>{b.title}</strong>
-                <small>{b.currentPage}/{b.totalPages} páginas{porDia > 0 && ` · hoje ${Math.min(b.readToday, porDia)}/${porDia}`}</small>
-                <i className="bar" aria-hidden="true"><i style={{ width: `${Math.min(100, (b.currentPage / b.totalPages) * 100)}%` }} /></i>
-              </span>
-              <b className="continuar">Continuar</b>
-            </button>
-          </li>
-        );
-      })}
-      {visiveis.length < livros.length && <li><button type="button" className="mais-livros" onClick={onLibrary}>Mais {livros.length - visiveis.length} em leitura</button></li>}
-    </ul>
+    <section className={`tambem${livros.length > 1 ? ' varios' : ''}${livros.length > 2 ? ' quadro' : ''}`} aria-label="Lendo também">
+      {livros.length > 2 && <div className="linha cabeca"><h2>Lendo também</h2><Setas trilho={trilho} itens={livros.length} /></div>}
+      <ul ref={trilho} style={{ '--n': Math.min(4, livros.length) } as React.CSSProperties}>
+        {livros.map((b, i) => {
+          const porDia = b.finishBy ? ritmoDoPrazo(b, b.finishBy, hojeIso()).porDia : 0;
+          return (
+            <li key={b.id} className={i >= noCelular ? 'so-largo' : undefined}>
+              <button type="button" onClick={() => onBook(b.id)} aria-label={`Continuar ${b.title}, página ${b.currentPage} de ${b.totalPages}`}>
+                <BookCover {...b} />
+                {livros.length > 2 && <span className="hoje-no-livro" aria-hidden="true">{porDia > 0 ? <><b>{Math.min(b.readToday, porDia)}<i>/{porDia}</i></b>páginas hoje</> : <><b>{b.readToday}</b>{b.readToday === 1 ? 'página hoje' : 'páginas hoje'}</>}</span>}
+                <span className="tambem-texto">
+                  <strong>{b.title}</strong>
+                  <small>{b.currentPage}/{b.totalPages} páginas{porDia > 0 && <span className="hoje"> · hoje {Math.min(b.readToday, porDia)}/{porDia}</span>}</small>
+                  <i className="bar" aria-hidden="true"><i style={{ width: `${Math.min(100, (b.currentPage / b.totalPages) * 100)}%` }} /></i>
+                </span>
+                <b className="continuar">Continuar</b>
+              </button>
+            </li>
+          );
+        })}
+        {livros.length > noCelular && <li className="so-estreito"><button type="button" className="mais-livros" onClick={onLibrary}>Mais {livros.length - noCelular} em leitura</button></li>}
+      </ul>
+    </section>
   );
 }
-
 function NaFila({ livros, onBook, onLibrary }: { livros: Book[]; onBook: (id: string) => void; onLibrary: () => void }) {
   return (
     <section className="turmas na-fila">
