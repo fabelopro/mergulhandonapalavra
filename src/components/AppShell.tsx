@@ -16,7 +16,7 @@ import { Missions, PlanoAnual, PlanoNoInicio } from './Missoes';
 import { Profile } from './Perfil';
 import { aplicarLocal, loadState, saveState, SESSION_KEY } from '../lib/store';
 import { nivelDe, sequencia } from '../lib/pontos';
-import type { AppState, Course } from '../lib/tipos';
+import type { Book, AppState, Course } from '../lib/tipos';
 import { api, aplicarTema, temaSalvo } from '../lib/api';
 import { formatarDia, hojeIso } from '../lib/datas';
 import { AcharLivro, type Escolhido } from './AcharLivro';
@@ -289,7 +289,8 @@ function Home({
   onPlano: () => void;
   onLibrary: () => void;
 }) {
-  const current = state.books.find((b) => b.status === 'Em jornada');
+  const [current, ...tambem] = state.books.filter((b) => b.status === 'Em jornada') as [Book | undefined, ...Book[]];
+  const naFila = state.books.filter((b) => b.status === 'Na fila');
   const espera = state.books.filter((b) => b.status === 'Na fila' || b.status === 'Pausado').slice(0, 3);
   const seguidos = sequencia(state.missions.map((m) => m.date), hojeIso()).atual;
   // Quem só lê a Bíblia vê o plano no lugar de destaque; quem lê um livro vê os dois.
@@ -322,6 +323,7 @@ function Home({
       <Banners state={state} abrir={onAbrir} />
 
       {soBiblia && plano}
+      <div className="leituras-do-dia">
       {current ? (
         <section className="hero lendo" aria-label="Onde você parou">
           <BookCover {...current} large />
@@ -357,12 +359,54 @@ function Home({
       )}
 
       {!soBiblia && plano}
+      {tambem.length > 0 && <LendoTambem livros={tambem} onBook={onBook} onLibrary={onLibrary} />}
+      </div>
 
       <Inspiracao onLer={onLer} />
       <Garrafa state={state} agir={agir} />
 
       <ClubesNoInicio state={state} agir={agir} onAbrir={onClub} />
+      {/* Sem livro em andamento, o destaque lá em cima já mostra até três da fila. */}
+      {naFila.length > (current || soBiblia ? 0 : 3) && <NaFila livros={naFila} onBook={onBook} onLibrary={onLibrary} />}
     </div>
+  );
+}
+
+/** Os outros livros em leitura, logo abaixo do principal, que é o lido por último. */
+function LendoTambem({ livros, onBook, onLibrary }: { livros: Book[]; onBook: (id: string) => void; onLibrary: () => void }) {
+  // Muitos ao mesmo tempo empurrariam o plano para longe: o resto abre na Biblioteca.
+  const visiveis = livros.length > 4 ? livros.slice(0, 3) : livros;
+  return (
+    <ul className={`tambem${livros.length > 1 ? ' varios' : ''}`} aria-label="Lendo também">
+      {visiveis.map((b) => {
+        const porDia = b.finishBy ? ritmoDoPrazo(b, b.finishBy, hojeIso()).porDia : 0;
+        return (
+          <li key={b.id}>
+            <button type="button" onClick={() => onBook(b.id)} aria-label={`Continuar ${b.title}, página ${b.currentPage} de ${b.totalPages}`}>
+              <BookCover {...b} />
+              <span className="tambem-texto">
+                <strong>{b.title}</strong>
+                <small>{b.currentPage}/{b.totalPages} páginas{porDia > 0 && ` · hoje ${Math.min(b.readToday, porDia)}/${porDia}`}</small>
+                <i className="bar" aria-hidden="true"><i style={{ width: `${Math.min(100, (b.currentPage / b.totalPages) * 100)}%` }} /></i>
+              </span>
+              <b className="continuar">Continuar</b>
+            </button>
+          </li>
+        );
+      })}
+      {visiveis.length < livros.length && <li><button type="button" className="mais-livros" onClick={onLibrary}>Mais {livros.length - visiveis.length} em leitura</button></li>}
+    </ul>
+  );
+}
+
+function NaFila({ livros, onBook, onLibrary }: { livros: Book[]; onBook: (id: string) => void; onLibrary: () => void }) {
+  return (
+    <section className="turmas na-fila">
+      <div className="linha"><h2>Na fila</h2><button type="button" className="btn-subtle" onClick={onLibrary}>Ver a Biblioteca</button></div>
+      <ul>
+        {livros.slice(0, 12).map((b) => <li key={b.id}><button type="button" onClick={() => onBook(b.id)}><BookCover {...b} large /><strong>{b.title}</strong><small>{b.author}</small></button></li>)}
+      </ul>
+    </section>
   );
 }
 
