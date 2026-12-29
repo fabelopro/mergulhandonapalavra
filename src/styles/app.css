@@ -42,6 +42,13 @@
   --serie-fila: #7fb0ff;
   --serie-pausado: #e0674a;
   --serie-abandonado: #8b93a7;
+  /* Um tom por livro no fôlego de leitura; do sexto em diante, cinza */
+  --folego-1: #1d4ed8;
+  --folego-2: #e0674a;
+  --folego-3: #0f9f8f;
+  --folego-4: #8a5cd6;
+  --folego-5: #7fb0ff;
+  --folego-6: #8b93a7;
   --marca-agua: #cfe3ff;
   --marca-folha: #cdeeda;
   --marca-coral: #ffd9cf;
@@ -64,6 +71,8 @@
   --glass: #16283f;
   --shadow: none;
   --serie-jornada: #3767e8;
+  --folego-1: #3767e8;
+  --folego-5: #6d9cee;
   --serie-fila: #6d9cee;
   --marca-agua: #1c3f73;
   --marca-folha: #17492f;
@@ -954,7 +963,7 @@ a.btn-ghost { text-decoration: none; }
 .tambem { margin: 12px 0 0; }
 .tambem ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .tambem .cabeca, .tambem .hoje-no-livro { display: none; }
-.tambem button { display: flex; align-items: center; gap: 16px; width: 100%; padding: 12px 18px 12px 12px; border: 1px solid var(--border); border-radius: 22px; background: var(--surface); color: var(--text); text-align: left; }
+.tambem li button { display: flex; align-items: center; gap: 16px; width: 100%; padding: 12px 18px 12px 12px; border: 1px solid var(--border); border-radius: 22px; background: var(--surface); color: var(--text); text-align: left; }
 .tambem :is(.cover, .cover-img) { flex: none; width: 52px; height: 76px; border-radius: 6px; }
 .tambem-texto { flex: 1; min-width: 0; }
 .tambem-texto strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-family: var(--font-serif); font-size: 19px; line-height: 1.2; font-weight: 600; }
@@ -963,10 +972,58 @@ a.btn-ghost { text-decoration: none; }
 @media (max-width: 899px) { .tambem .so-largo { display: none; } }
 .tambem .mais-livros { justify-content: center; min-height: 52px; color: var(--action); font-weight: 700; }
 .tambem .continuar { flex: none; color: var(--action); font-size: 15px; font-weight: 700; }
+.folego-aviso { display: grid; gap: 16px; margin: 12px 0 0; padding: 20px; border-radius: 22px; background: var(--glass); }
+.folego-aviso h2 { margin: 0; font-family: var(--font-serif); font-size: 23px; line-height: 1.15; font-weight: 600; letter-spacing: -0.01em; }
+.folego-aviso p { margin: 6px 0 0; line-height: 1.45; }
+.folego-acoes { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; }
+.folego-aviso.proximo { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+.folego-aviso.proximo :is(.cover, .cover-img) { width: 52px; height: 76px; border-radius: 6px; }
+.folego-aviso.proximo .btn { grid-column: 1 / -1; }
+.medidor { position: relative; margin-top: 18px; padding: 5px 0; }
+.medidor > div { display: flex; gap: 2px; height: 14px; overflow: hidden; border-radius: 7px; }
+.medidor i { display: block; height: 100%; }
+.medidor > b { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; border-radius: 2px; background: var(--text); box-shadow: 0 0 0 2px var(--glass); }
+.leituras-do-dia .folego-aviso { order: 1; }
+.folego-ritmo > span { font-weight: 700; }
+.folego-ritmo > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; }
+.folego-ritmo .icone { width: 52px; height: 52px; border: 2px solid var(--action); border-radius: 50%; color: var(--action); }
+.folego-ritmo p { margin: 0; text-align: center; }
+.folego-ritmo b { display: block; font-family: var(--font-serif); font-size: 64px; line-height: 1; font-weight: 600; font-variant-numeric: lining-nums tabular-nums; }
+.folego-ritmo small { color: var(--muted); font-size: 15px; }
+.folego-modos { margin: 22px 0 18px; }
+.folego-modos button { flex: 1; min-height: 44px; padding: 4px 6px; line-height: 1.2; }
+.folego-resumo { min-height: 3em; margin: 0 0 18px; font-size: 18px; line-height: 1.45; font-weight: 500; }
+.folego-resumo.passa b { color: var(--error); }
+.folego-grafico { margin: 0; }
+.folego-barras { position: relative; display: flex; align-items: flex-end; gap: 3px; height: 210px; border-bottom: 1.5px solid var(--border); }
+.folego-barras > div { flex: 1; display: flex; flex-direction: column-reverse; min-width: 0; max-width: 56px; height: 100%; }
+.folego-barras i { display: block; flex: none; transition: height 0.25s; }
+.folego-barras i:not(:last-child) { box-shadow: inset 0 2px 0 var(--bg); }
+.folego-barras i:last-child { border-radius: 4px 4px 0 0; }
+.folego-linha { position: absolute; left: 0; right: 0; border-top: 2px dashed var(--text); pointer-events: none; }
+.folego-linha small { position: absolute; right: 0; bottom: 4px; padding: 1px 6px; border-radius: 6px; background: var(--bg); font-size: 14px; font-weight: 700; }
+.folego-grafico figcaption { display: flex; justify-content: space-between; gap: 10px; margin-top: 8px; color: var(--muted); font-size: 14px; }
+.folego-livros { margin: 22px 0 0; padding: 0; list-style: none; }
+.folego-livros li { display: flex; gap: 16px; padding: 16px 0 8px; border-top: 1px solid var(--border); }
+.folego-livros li > div { flex: 1; min-width: 0; }
+.folego-livros :is(.cover, .cover-img) { flex: none; width: 52px; height: 76px; border-radius: 6px; }
+.folego-livros .pausado > :first-child { opacity: 0.5; }
+.folego-livros strong { display: flex; align-items: baseline; gap: 9px; font-family: var(--font-serif); font-size: 20px; line-height: 1.2; font-weight: 600; }
+.folego-livros strong i { flex: none; width: 12px; height: 12px; border-radius: 4px; }
+.folego-livros small { display: block; margin-top: 4px; color: var(--muted); font-size: 15px; }
+.folego-botoes { display: flex; flex-wrap: wrap; gap: 0 20px; }
+.folego-botoes button { min-height: 44px; padding: 0; border: 0; background: none; color: var(--action); font-size: 15px; font-weight: 700; }
+.folego-nota { margin: 14px 0 0; font-size: 15px; line-height: 1.45; }
+.folego .btn.largo { margin-top: 20px; }
+.nota-folego { margin: 12px 0 0; font-size: 15px; line-height: 1.45; }
+.nota-folego .btn-subtle { min-height: 44px; padding: 0; }
+.prazo-passa { margin: 14px 0 0; padding: 14px 16px; border-radius: 16px; background: var(--glass); line-height: 1.45; }
+.prazo-passa p { margin: 0; }
+.prazo-passa .btn-subtle { padding: 0; }
 .na-fila h2 { margin: 0; font-family: var(--font-serif); font-size: 23px; font-weight: 600; letter-spacing: -0.01em; }
 .na-fila ul { display: flex; gap: 16px; margin: 14px -16px 0; padding: 0 16px 6px; overflow-x: auto; list-style: none; scroll-snap-type: x proximity; scroll-padding: 16px; scrollbar-width: none; }
 .na-fila ul::-webkit-scrollbar { display: none; }
-.na-fila li { flex: 0 0 112px; scroll-snap-align: start; }
+.na-fila li { flex: 0 0 112px; min-width: 0; scroll-snap-align: start; }
 .na-fila li button { display: block; width: 100%; padding: 0; border: 0; background: none; color: var(--text); text-align: left; }
 .na-fila :is(.cover, .cover-img) { width: 100%; height: auto; aspect-ratio: 2 / 3; box-shadow: 0 8px 18px rgba(7, 26, 58, 0.16); }
 .na-fila li strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 11px; font-size: 14px; line-height: 1.3; overflow-wrap: anywhere; }
@@ -1204,12 +1261,20 @@ a.btn-ghost { text-decoration: none; }
   /* um livro a mais fica sob o principal, ao lado do plano; dois ou mais ganham a linha toda */
   .leituras-do-dia:has(.tambem:not(.varios)) > .plano { grid-row: span 2; }
   .tambem { grid-column: 1; margin-top: 16px; align-self: end; }
+  .folego-aviso, .leituras-do-dia .folego-aviso { order: 0; grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 24px 48px; margin-top: 28px; padding: 26px 32px; }
+  .folego-aviso h2 { font-size: 27px; }
+  .folego-aviso.proximo { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .folego-aviso.proximo .btn { grid-column: auto; }
+  .folego-livros { margin-top: 0; }
+  .folego-livros li:first-child { border-top: 0; padding-top: 0; }
+  .folego-barras { height: 300px; }
   .tambem.varios { grid-column: 1 / -1; margin-top: 28px; }
   .tambem.varios ul { grid-template-columns: 1fr 1fr; gap: 16px 28px; }
   /* Três ou mais: carrossel de quatro colunas, com as páginas de hoje em destaque */
   .tambem.quadro { margin-top: 44px; }
-  .tambem.quadro .cabeca { display: flex; align-items: center; justify-content: space-between; min-height: 44px; margin-bottom: 14px; }
+  .tambem.quadro .cabeca { display: flex; align-items: center; gap: 20px; min-height: 44px; margin-bottom: 14px; }
   .tambem.quadro h2 { margin: 0; font-family: var(--font-serif); font-size: 28px; font-weight: 600; letter-spacing: -0.01em; }
+  .tambem.quadro .cabeca h2 { margin-right: auto; }
   .tambem.quadro ul { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: calc((100% - (var(--n) - 1) * 20px) / var(--n)); gap: 20px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
   .tambem.quadro ul::-webkit-scrollbar { display: none; }
   .tambem.quadro li:not(.so-estreito) { display: grid; min-width: 0; scroll-snap-align: start; }
@@ -1225,7 +1290,7 @@ a.btn-ghost { text-decoration: none; }
   .tambem.quadro .tambem-texto small { margin-top: 10px; }
   .tambem.quadro .tambem-texto .hoje { display: none; }
   .tambem.quadro .continuar { grid-column: 1 / -1; }
-  .tambem button { padding: 14px 26px 14px 14px; gap: 20px; }
+  .tambem li button { padding: 14px 26px 14px 14px; gap: 20px; }
   .tambem :is(.cover, .cover-img) { width: 60px; height: 88px; }
   .tambem-texto strong { font-size: 22px; }
   .na-fila h2 { font-size: 28px; }

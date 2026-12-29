@@ -6,6 +6,7 @@ import { reduzirImagem } from '../lib/imagem';
 import { BookCover, Icone } from './brand';
 import { ritmoDoPrazo } from '../lib/ritmo';
 import { diaCurto, EscolherPrazo, paginas } from './Prazo';
+import { folegoDe, pedemHoje } from '../lib/folego';
 import { Gaveta } from './Gaveta';
 import { CapasAchadas, capaParaDepois, naoProcurarCapa, useCapasQueFaltam } from './CapaDoLivro';
 import { Calendario } from './Calendario';
@@ -219,7 +220,7 @@ export function BookDetail({ state, bookId, agir, onBack, onEdit }: { state: App
       {perguntando && (
         <Gaveta titulo="Em quanto tempo você quer ler?" aoFechar={() => setPerguntando(false)}>
           <p className="texto">Faltam {paginas(faltam)}.</p>
-          <EscolherPrazo livro={livro} valor={prazo} mudar={setPrazo} />
+          <EscolherPrazo livro={livro} valor={prazo} mudar={setPrazo} outros={pedemHoje(state.books, hojeIso(), livro.id)} folego={folegoDe(state.goal)} />
           <button className="btn largo" disabled={prazo === livro.finishBy} onClick={async () => { if (await agir('livroPrazo', { livro: livro.id, prazo })) setPerguntando(false); }}>{prazo || !livro.finishBy ? 'Salvar prazo' : 'Ler sem prazo'}</button>
         </Gaveta>
       )}
@@ -246,7 +247,7 @@ export function BookDetail({ state, bookId, agir, onBack, onEdit }: { state: App
 
 // ---- Adicionar e editar ----
 
-export function BookForm({ livro, inicial, agir, onDone, onBack, onDeleted }: { livro?: Book; inicial?: Escolhido | null; agir: Agir; onDone: (id: string) => void; onBack: () => void; onDeleted: () => void }) {
+export function BookForm({ state, livro, inicial, agir, onDone, onBack, onDeleted }: { state: AppState; livro?: Book; inicial?: Escolhido | null; agir: Agir; onDone: (id: string) => void; onBack: () => void; onDeleted: () => void }) {
   const arquivo = useRef<HTMLInputElement>(null);
   const [capa, setCapa] = useState<string | null>(livro?.cover ?? inicial?.cover ?? null);
   const [status, setStatus] = useState<BookStatus>(livro?.status ?? 'Em jornada');
@@ -317,7 +318,7 @@ export function BookForm({ livro, inicial, agir, onDone, onBack, onDeleted }: { 
         {!livro && status === 'Em jornada' && tamanho.total > tamanho.atual && (
           <section className="pergunta-prazo">
             <h2>Em quanto tempo você quer ler?</h2>
-            <EscolherPrazo livro={{ totalPages: tamanho.total, currentPage: tamanho.atual, readToday: 0 }} valor={prazo} mudar={setPrazo} />
+            <EscolherPrazo livro={{ totalPages: tamanho.total, currentPage: tamanho.atual, readToday: 0 }} valor={prazo} mudar={setPrazo} outros={pedemHoje(state.books, hojeIso())} folego={folegoDe(state.goal)} fila={tamanho.atual ? undefined : () => { setPrazo(null); setStatus('Na fila'); }} />
           </section>
         )}
         <button className="btn largo" type="submit" disabled={enviando}>{livro ? 'Salvar' : 'Adicionar livro'}</button>

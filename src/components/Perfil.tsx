@@ -92,7 +92,7 @@ const METAS: { tipo: 'pages' | 'minutes'; valor: number; nome: string }[] = [
 export const EscolherMeta = ({ goal, agir }: { goal: AppState['goal']; agir: Agir }) => (
   <div className="opcoes" role="group" aria-label="Meta do dia">
     {METAS.map((m) => {
-      const ativa = goal.own.kind === m.tipo && goal.own.value === m.valor;
+      const ativa = goal.kind === m.tipo && goal.value === m.valor;
       return <button type="button" key={m.nome} aria-pressed={ativa} onClick={() => agir('metaSalvar', { tipo: m.tipo, valor: m.valor })}>{m.nome}{ativa && <Icone nome="certo" tamanho={18} />}</button>;
     })}
   </div>
@@ -156,7 +156,7 @@ function Rede({ master }: { master: boolean }) {
   );
 }
 
-export function Profile({ state, demo, agir, onBack, onLogout }: { state: AppState; demo: boolean; agir: Agir; onBack: () => void; onLogout: () => void }) {
+export function Profile({ state, demo, agir, onBack, onFolego, onLogout }: { state: AppState; demo: boolean; agir: Agir; onBack: () => void; onFolego: () => void; onLogout: () => void }) {
   const [salvo, setSalvo] = useState(false);
   return (
     <>
@@ -178,6 +178,7 @@ export function Profile({ state, demo, agir, onBack, onLogout }: { state: AppSta
       </form>
       <h2 className="block">Meta do dia</h2>
       <EscolherMeta goal={state.goal} agir={agir} />
+      <p className="muted nota-folego">É o seu fôlego: quanto cabe no seu dia, somando todos os livros. <button type="button" className="btn-subtle" onClick={onFolego}>Organizar leituras</button></p>
       {!demo && <Lembrete state={state} agir={agir} />}
       <h2 className="block">Tema</h2>
       <div className="seg" role="group" aria-label="Tema">

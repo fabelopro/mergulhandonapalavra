@@ -237,6 +237,7 @@ CREATE TABLE IF NOT EXISTS user_books (
   started_at      DATETIME        NULL,
   finished_at     DATETIME        NULL,
   finish_by       DATE            NULL COMMENT 'Até quando a pessoa quer terminar',
+  start_on        DATE            NULL COMMENT 'Na fila com data: quando o plano prevê começar',
   abandoned_at    DATETIME        NULL COMMENT 'Quando deixou o livro; vazio se retomar',
   created_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,

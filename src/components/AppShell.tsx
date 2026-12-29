@@ -22,6 +22,7 @@ import { api, aplicarTema, temaSalvo } from '../lib/api';
 import { formatarDia, hojeIso } from '../lib/datas';
 import { AcharLivro, type Escolhido } from './AcharLivro';
 import { Conta, type Indicacao } from './Conta';
+import { AvisoDoFolego, Folego } from './Folego';
 
 /**
  * App do aluno (ilha React em /app). Com banco, fala com /api/app; sem banco,
@@ -39,6 +40,7 @@ type View =
   | { kind: 'edit-book'; id: string }
   | { kind: 'sessions' }
   | { kind: 'plano' }
+  | { kind: 'folego' }
   | { kind: 'club'; id: string }
   | { kind: 'course'; id: string }
   | { kind: 'messages' };
@@ -177,6 +179,7 @@ export default function AppShell({ modo, convite, indicacao, correio = false }: 
           onMissoes={missoes}
           onLer={ler}
           onPlano={() => { setView({ kind: 'plano' }); window.scrollTo(0, 0); }}
+          onFolego={() => { setView({ kind: 'folego' }); window.scrollTo(0, 0); }}
           onLibrary={() => go('biblioteca')}
         />
       )}
@@ -188,10 +191,12 @@ export default function AppShell({ modo, convite, indicacao, correio = false }: 
       {view.kind === 'tab' && view.tab === 'eventos' && <EventosTab state={state} agir={agir} abrir={view.evento} onCourse={(id) => setView({ kind: 'course', id })} />}
       {view.kind === 'missoes' && <Missions onBack={() => go('inicio')} state={state} agir={agir} />}
       {view.kind === 'plano' && <PlanoAnual state={state} agir={agir} onLer={ler} onBack={() => go('inicio')} />}
+      {view.kind === 'folego' && <Folego state={state} agir={agir} onBack={() => go('inicio')} />}
       {view.kind === 'book' && <BookDetail key={view.id} state={state} bookId={view.id} agir={agir} onBack={() => go('biblioteca')} onEdit={() => setView({ kind: 'edit-book', id: view.id })} />}
       {view.kind === 'find-book' && <AcharLivro state={state} camera={view.camera} onEscolher={(inicial) => setView({ kind: 'add-book', inicial })} onBook={(id) => setView({ kind: 'book', id })} onBack={() => go('biblioteca')} />}
       {(view.kind === 'add-book' || view.kind === 'edit-book') && (
         <BookForm
+          state={state}
           livro={view.kind === 'edit-book' ? state.books.find((b) => b.id === view.id) : undefined}
           inicial={view.kind === 'add-book' ? view.inicial : null}
           agir={agir}
@@ -210,6 +215,7 @@ export default function AppShell({ modo, convite, indicacao, correio = false }: 
           demo={demo}
           agir={agir}
           onBack={() => go('inicio')}
+          onFolego={() => { setView({ kind: 'folego' }); window.scrollTo(0, 0); }}
           onLogout={async () => {
             if (demo) localStorage.removeItem(SESSION_KEY);
             else await api('conta', 'sair').catch(() => {});
@@ -275,6 +281,7 @@ function Home({
   onMissoes,
   onLer,
   onPlano,
+  onFolego,
   onLibrary,
 }: {
   state: AppState;
@@ -288,11 +295,14 @@ function Home({
   onMissoes: () => void;
   onLer: (d: Destino) => void;
   onPlano: () => void;
+  onFolego: () => void;
   onLibrary: () => void;
 }) {
   const [current, ...tambem] = state.books.filter((b) => b.status === 'Em jornada') as [Book | undefined, ...Book[]];
-  const naFila = state.books.filter((b) => b.status === 'Na fila');
-  const espera = state.books.filter((b) => b.status === 'Na fila' || b.status === 'Pausado').slice(0, 3);
+  // Quem tem data para começar vem antes, na ordem do plano.
+  const naOrdem = (a: Book, b: Book) => (a.startOn ?? '9').localeCompare(b.startOn ?? '9');
+  const naFila = state.books.filter((b) => b.status === 'Na fila').sort(naOrdem);
+  const espera = state.books.filter((b) => b.status === 'Na fila' || b.status === 'Pausado').sort(naOrdem).slice(0, 3);
   const seguidos = sequencia(state.missions.map((m) => m.date), hojeIso()).atual;
   // Quem só lê a Bíblia vê o plano no lugar de destaque; quem lê um livro vê os dois.
   const soBiblia = !current && Boolean(state.plan.start);
@@ -360,7 +370,8 @@ function Home({
       )}
 
       {!soBiblia && plano}
-      {tambem.length > 0 && <LendoTambem livros={tambem} onBook={onBook} onLibrary={onLibrary} />}
+      {current && <AvisoDoFolego state={state} agir={agir} abrir={onFolego} />}
+      {tambem.length > 0 && <LendoTambem livros={tambem} onBook={onBook} onLibrary={onLibrary} onFolego={onFolego} />}
       </div>
 
       <Inspiracao onLer={onLer} />
@@ -374,13 +385,13 @@ function Home({
 }
 
 /** Os outros livros em leitura, logo abaixo do principal, que é o lido por último. */
-function LendoTambem({ livros, onBook, onLibrary }: { livros: Book[]; onBook: (id: string) => void; onLibrary: () => void }) {
+function LendoTambem({ livros, onBook, onLibrary, onFolego }: { livros: Book[]; onBook: (id: string) => void; onLibrary: () => void; onFolego: () => void }) {
   const trilho = useRef<HTMLUListElement>(null);
   // No celular, muitos ao mesmo tempo empurrariam o plano para longe: o resto abre na Biblioteca. No computador, todos passam no carrossel.
   const noCelular = livros.length > 4 ? 3 : 4;
   return (
     <section className={`tambem${livros.length > 1 ? ' varios' : ''}${livros.length > 2 ? ' quadro' : ''}`} aria-label="Lendo também">
-      {livros.length > 2 && <div className="linha cabeca"><h2>Lendo também</h2><Setas trilho={trilho} itens={livros.length} /></div>}
+      {livros.length > 2 && <div className="linha cabeca"><h2>Lendo também</h2><button type="button" className="btn-subtle" onClick={onFolego}>Organizar leituras</button><Setas trilho={trilho} itens={livros.length} /></div>}
       <ul ref={trilho} style={{ '--n': Math.min(4, livros.length) } as React.CSSProperties}>
         {livros.map((b, i) => {
           const porDia = b.finishBy ? ritmoDoPrazo(b, b.finishBy, hojeIso()).porDia : 0;
@@ -409,7 +420,7 @@ function NaFila({ livros, onBook, onLibrary }: { livros: Book[]; onBook: (id: st
     <section className="turmas na-fila">
       <div className="linha"><h2>Na fila</h2><button type="button" className="btn-subtle" onClick={onLibrary}>Ver a Biblioteca</button></div>
       <ul>
-        {livros.slice(0, 12).map((b) => <li key={b.id}><button type="button" onClick={() => onBook(b.id)}><BookCover {...b} large /><strong>{b.title}</strong><small>{b.author}</small></button></li>)}
+        {livros.slice(0, 12).map((b) => <li key={b.id}><button type="button" onClick={() => onBook(b.id)}><BookCover {...b} large /><strong>{b.title}</strong><small>{!b.startOn ? b.author : b.startOn > hojeIso() ? `Em ${diaCurto(b.startOn)}` : 'Vem a seguir'}</small></button></li>)}
       </ul>
     </section>
   );

@@ -13,6 +13,8 @@ export interface Book {
   /** Até quando a pessoa quer terminar, e as páginas dele lidas hoje. */
   finishBy: string | null; readToday: number;
   createdAt: string; abandonedAt: string | null;
+  /** Na fila com data para começar, pelo plano do fôlego. */
+  startOn: string | null;
 }
 /** Livro achado nas bases públicas. */
 export interface FoundBook { isbn: string; title: string; author: string; pages: number | null; cover: string | null }
@@ -53,8 +55,10 @@ export interface AppState {
   profiles: { kind: 'app' | 'igreja'; name: string; url: string; done: boolean }[];
   user: Diver & { email?: string; role: Papel; church?: string };
   points: number;
-  /** Meta de hoje. Com prazo em algum livro, é a soma das páginas por dia; `own` guarda a escolhida no perfil. */
-  goal: { kind: 'pages' | 'minutes'; value: number; own: { kind: 'pages' | 'minutes'; value: number }; todayPages: number; todayMinutes: number };
+  /** Meta do dia: o fôlego que a pessoa escolheu. Os prazos dos livros não mudam a meta. */
+  goal: { kind: 'pages' | 'minutes'; value: number; todayPages: number; todayMinutes: number };
+  /** Situação de livros e prazos que a pessoa decidiu manter, mesmo acima do fôlego. */
+  folegoAceito: string | null;
   books: Book[];
   /** Leituras por dia e livro, mais recentes primeiro. */
   sessions: Session[];

@@ -4,7 +4,6 @@ import { hojeIso, inicioDaSemana } from '../lib/datas';
 import { nivelDe, PONTOS, semanasPerfeitas, sequencia } from '../lib/pontos';
 import { DIAS_DO_PLANO, leituraDoDia, nomeDoLivro } from '../lib/plano';
 import { BOOKS } from '../lib/bible-books';
-import { ritmoDoPrazo } from '../lib/ritmo';
 import type { Achievement, Celebration } from '../lib/tipos';
 import type { Usuario } from './conta';
 
@@ -17,16 +16,6 @@ import type { Usuario } from './conta';
 export async function creditar(tx: Consulta, u: Pick<Usuario, 'id' | 'tenant'>, origem: string, pontos: number, tipo: string, ref: string) {
   const credito = await tx.gravar('INSERT IGNORE INTO points_ledger (tenant_id, user_id, source, points, ref_type, ref_id) VALUES (?, ?, ?, ?, ?, ?)', [u.tenant, u.id, origem, pontos, tipo, ref]);
   if (credito.afetadas) await tx.gravar('UPDATE users SET total_points = (SELECT COALESCE(SUM(points), 0) FROM points_ledger WHERE user_id = ?) WHERE id = ?', [u.id, u.id]);
-}
-
-/** Páginas de hoje para cumprir os prazos dos livros em leitura. Sem prazo nenhum, vale a meta geral da pessoa. */
-export async function paginasDoPrazo(u: Usuario, hoje: string): Promise<number> {
-  const livros = await db.linhas(
-    `SELECT b.total_pages, b.current_page, b.finish_by, (SELECT COALESCE(SUM(l.pages_read), 0) FROM reading_logs l WHERE l.user_book_id = b.id AND l.logged_on = ?) AS lido
-     FROM user_books b WHERE b.user_id = ? AND b.finish_by >= ? AND b.total_pages IS NOT NULL AND (b.status = 'em_jornada' OR (b.status = 'concluido' AND DATE(CONVERT_TZ(b.finished_at, '+00:00', '-03:00')) = ?))`,
-    [hoje, u.id, hoje, hoje],
-  );
-  return livros.reduce((n, l) => n + ritmoDoPrazo({ totalPages: l.total_pages, currentPage: l.current_page, readToday: Number(l.lido) }, l.finish_by, hoje).porDia, 0);
 }
 
 /** Livros da Bíblia lidos por inteiro no plano, só com os dias que já chegaram no calendário. */
@@ -42,7 +31,7 @@ function livrosDaBiblia(checks: { plan_year: number; day_number: number }[], ini
 async function medir(u: Usuario) {
   const hoje = hojeIso();
   const id = u.id;
-  const [n, concluidos, missoes, meta, conta, porPrazo, cursos, checks, plano, diasNaBiblia] = await Promise.all([
+  const [n, concluidos, missoes, meta, conta, cursos, checks, plano, diasNaBiblia] = await Promise.all([
     db.uma(
       `SELECT (SELECT COUNT(*) FROM reading_logs WHERE user_id = ?) AS sessoes,
          (SELECT COUNT(DISTINCT logged_on) FROM reading_logs WHERE user_id = ?) AS dias,
@@ -65,7 +54,6 @@ async function medir(u: Usuario) {
       [id, hoje, id, hoje, id, hoje],
     ),
     db.uma('SELECT total_points FROM users WHERE id = ?', [id]),
-    paginasDoPrazo(u, hoje),
     db.linhas(
       `SELECT e.course_id AS id FROM enrollments e WHERE e.user_id = ? AND e.course_id IS NOT NULL AND e.status IN ('enrolled','attended') AND EXISTS (SELECT 1 FROM course_lessons l WHERE l.course_id = e.course_id)
          AND NOT EXISTS (SELECT 1 FROM course_lessons l LEFT JOIN lesson_completions f ON f.lesson_id = l.id AND f.user_id = e.user_id WHERE l.course_id = e.course_id AND f.user_id IS NULL)`,
@@ -78,9 +66,9 @@ async function medir(u: Usuario) {
   const dias = missoes.map((m) => m.dia as string);
   const { maior } = sequencia(dias, hoje);
   const semanaAtual = new Set(dias.filter((d) => d >= inicioDaSemana(hoje))).size;
-  const emMinutos = !porPrazo && meta?.tipo === 'minutes';
+  const emMinutos = meta?.tipo === 'minutes';
   const lidoHoje = Number(emMinutos ? meta?.minutos : meta?.paginas ?? 0);
-  const alvoDeHoje = porPrazo || (meta?.alvo ?? 20);
+  const alvoDeHoje = meta?.alvo ?? 20;
   const ajuste = typeof plano?.v === 'string' ? JSON.parse(plano.v) : plano?.v;
   const daBiblia = livrosDaBiblia(checks as { plan_year: number; day_number: number }[], ajuste?.inicio, hoje);
   const dezenas = Math.floor(diasNaBiblia!.n / 10);
